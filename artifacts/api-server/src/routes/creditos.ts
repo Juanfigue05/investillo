@@ -14,7 +14,7 @@ import {
   operacionesSincronizadasTable,
 } from "@workspace/db/schema";
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { fechaHoyColombia, fechaColombia } from "../lib/fecha";
+import { fechaHoyColombia } from "../lib/fecha";
 import { esLineaManoObra } from "../lib/conceptos-mano-obra";
 import {
   bloquearProducto,
@@ -561,11 +561,11 @@ router.put("/reordenar", async (req, res) => {
   }
 
   const creditos = await db
-    .select({ id: creditosTable.id, creadoEn: creditosTable.creadoEn })
+    .select({ id: creditosTable.id, fechaFactura: creditosTable.fechaFactura })
     .from(creditosTable)
     .where(and(inArray(creditosTable.id, ids), eq(creditosTable.tipo, "credito")));
   const idsDelDia = creditos
-    .filter((credito) => credito.creadoEn && fechaColombia(credito.creadoEn) === fecha)
+    .filter((credito) => credito.fechaFactura === fecha)
     .map((credito) => credito.id);
   if (idsDelDia.length !== ids.length) {
     res.status(400).json({ error: "Los créditos no corresponden a la fecha seleccionada" });

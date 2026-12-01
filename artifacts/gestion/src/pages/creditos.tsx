@@ -25,7 +25,6 @@ import {
   formatCurrencyDecimal,
   parseNumberCO,
   formatTelefono,
-  fechaColombia,
 } from "@/lib/utils";
 import {
   buscarCreditoDuplicadoPorReferencia,
@@ -72,13 +71,6 @@ const MO_NOMBRE = "Mano de Obra";
 const TIPOS_SERVICIO = [MO_NOMBRE, "Soldadura", "Pulida", "Chispeada", "Tensionada", "Prensa"];
 const IVA_NOMBRE = "IVA (19%)";
 const SPECIAL_EXTERNO = "__externo__";
-
-function obtenerFechaRegistro(credito: Credito): string | null {
-  const creditoPendiente = credito as Credito & { _pendiente?: boolean };
-  if (!credito.creadoEn) return creditoPendiente._pendiente ? fechaHoyColombia() : null;
-  const timestamp = Date.parse(String(credito.creadoEn));
-  return Number.isNaN(timestamp) ? null : fechaColombia(new Date(timestamp));
-}
 
 function FilaCreditoSortable({ credito }: { credito: Credito }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: credito.id });
@@ -1023,7 +1015,7 @@ export default function Creditos() {
     return [...(creditos ?? [])]
       .filter(
         (credito) =>
-          credito.valorRestante > 0 && obtenerFechaRegistro(credito) === fechaTabla,
+          credito.valorRestante > 0 && credito.fechaFactura === fechaTabla,
       )
       .sort((a, b) => {
         const orden =
