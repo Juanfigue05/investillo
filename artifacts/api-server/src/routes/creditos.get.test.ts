@@ -78,6 +78,38 @@ describe("GET /api/creditos", () => {
   });
 });
 
+describe("PUT /api/creditos/reordenar", () => {
+  it("permite ordenar un crédito según su fecha de factura, aunque se haya creado hoy", async () => {
+    const fechaFactura = "2000-01-01";
+    const creado = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto: `TEST-ORDEN-FECHA-FACTURA-${Date.now()}`,
+        fechaFactura,
+        nombreCliente: "Cliente Test Fecha Factura",
+        valorCredito: 10,
+        lineas: [
+          {
+            productoNombre: "Línea con fecha anterior",
+            cantidad: 1,
+            precioVenta: 10,
+            precioCompra: 0,
+          },
+        ],
+      });
+
+    expect(creado.status).toBe(201);
+    creditosCreados.push(creado.body.id as number);
+
+    const respuesta = await request(app)
+      .put("/api/creditos/reordenar")
+      .send({ ids: [creado.body.id], fecha: fechaFactura });
+
+    expect(respuesta.status).toBe(200);
+  });
+});
+
 describe("GET /api/creditos/:id", () => {
   it("ordena de forma estable créditos con la misma fecha", async () => {
     const fechaFactura = new Date().toISOString().slice(0, 10);
