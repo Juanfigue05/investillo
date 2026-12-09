@@ -164,7 +164,6 @@ const emptyForm = {
   nombreCliente: "",
   telefonoCliente: "",
   valorAbonado: "0",
-  abonoInicialFecha: fechaHoyColombia(),
   abonoInicialRef: "",
   abonoInicialFormaPago: "efectivo",
   descripcion: "",
@@ -432,7 +431,6 @@ export default function Creditos() {
       nombreCliente: c.nombreCliente,
       telefonoCliente: c.telefonoCliente || "",
       valorAbonado: String(c.valorAbonado || 0),
-      abonoInicialFecha: "",
       abonoInicialRef: "",
       abonoInicialFormaPago: "efectivo",
       descripcion: c.descripcion || "",
@@ -509,8 +507,6 @@ export default function Creditos() {
       errors.push("El abono inicial debe ser un valor válido y no negativo");
     if (!editingId && abonoInicialIngresado > totalFinal + 0.000001)
       errors.push(`El abono inicial no puede superar el valor del crédito (${formatCurrency(totalFinal)})`);
-    if (abonoInicialIngresado > 0 && !form.abonoInicialFecha)
-      errors.push("La fecha del abono inicial es obligatoria");
     if (baseTotal <= 0) errors.push("Agrega al menos un producto con precio");
     for (const servicio of servicios) {
       if ((parseFloat(servicio.valor) || 0) > 0 && servicio.trabajadores.length === 0) {
@@ -652,13 +648,11 @@ export default function Creditos() {
       telefonoCliente: form.telefonoCliente || undefined,
       descripcion: form.descripcion?.trim() || undefined,
       valorCredito: totalFinal,
-      valorAbonado: editingId
-        ? parseFloat(form.valorAbonado) || 0
-        : initialAbono,
+      valorAbonado: initialAbono,
       ...( !editingId && initialAbono > 0
         ? {
-            abonoInicialFecha: form.abonoInicialFecha,
-            abonoInicialVentaFecha: form.abonoInicialFecha,
+            abonoInicialFecha: form.fechaFactura,
+            abonoInicialVentaFecha: form.fechaFactura,
             abonoInicialRef: form.abonoInicialRef.trim() || undefined,
             abonoInicialFormaPago: form.abonoInicialFormaPago,
           }
@@ -682,6 +676,7 @@ export default function Creditos() {
           })),
         })),
     };
+    const { valorAbonado: _valorAbonado, ...dataEdicion } = data;
 
     const options = {
       onSuccess: () => {
@@ -709,7 +704,7 @@ export default function Creditos() {
     };
     if (editingId) {
       actualizarMutation.mutate(
-        { id: editingId, data },
+        { id: editingId, data: dataEdicion },
         {
           ...options,
           onError: async (error) => {
@@ -727,7 +722,7 @@ export default function Creditos() {
               tipo: "credito",
               metodo: "PUT",
               endpoint: `/creditos/${editingId}`,
-              payload: data,
+              payload: dataEdicion,
             });
             toast({
               title: "Guardado sin conexión",
@@ -1913,14 +1908,13 @@ export default function Creditos() {
                 {!editingId && (parseFloat(form.valorAbonado) || 0) > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2 max-w-2xl">
                     <label className="block text-xs font-medium text-muted-foreground">
-                      Seleccione fecha de pago <span className="text-destructive">*</span>
+                      Fecha del abono inicial (igual a la factura)
                       <input
                         type="date"
-                        value={form.abonoInicialFecha}
-                        onChange={(e) => setForm({ ...form, abonoInicialFecha: e.target.value })}
-                        className="w-full mt-1 bg-background border border-border px-3 py-2 rounded-xl text-sm"
-                        aria-label="Seleccione fecha de pago, obligatoria"
-                        required
+                        value={form.fechaFactura}
+                        disabled
+                        className="w-full mt-1 bg-muted border border-border px-3 py-2 rounded-xl text-sm"
+                        aria-label="Fecha del abono inicial, igual a la fecha de factura"
                       />
                     </label>
                     <input
