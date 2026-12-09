@@ -103,12 +103,11 @@ interface LineaInput {
 }
 
 const emptyForm = {
-  fechaFactura: new Date().toISOString().split("T")[0],
+  fechaFactura: fechaHoyColombia(),
   nombreCliente: "",
   telefonoCliente: "",
   placaVehiculo: "",
   valorAbonado: "0",
-  abonoInicialFecha: new Date().toISOString().split("T")[0],
   abonoInicialRef: "",
   abonoInicialFormaPago: "efectivo",
   descripcion: "",
@@ -319,7 +318,6 @@ export default function NosDebePage() {
       telefonoCliente: c.telefonoCliente || "",
       placaVehiculo: c.placaVehiculo || "",
       valorAbonado: String(c.valorAbonado || 0),
-      abonoInicialFecha: "",
       abonoInicialRef: "",
       abonoInicialFormaPago: "efectivo",
       descripcion: c.descripcion || "",
@@ -498,13 +496,11 @@ export default function NosDebePage() {
       placaVehiculo: form.placaVehiculo || undefined,
       descripcion: form.descripcion?.trim() || undefined,
       valorCredito: totalFinal,
-      valorAbonado: editingId
-        ? parseFloat(form.valorAbonado) || 0
-        : initialAbono,
+      valorAbonado: initialAbono,
       ...(!editingId && initialAbono > 0
         ? {
-            abonoInicialFecha: form.abonoInicialFecha,
-            abonoInicialVentaFecha: form.abonoInicialFecha || fechaHoyColombia(),
+            abonoInicialFecha: form.fechaFactura,
+            abonoInicialVentaFecha: form.fechaFactura,
             abonoInicialRef: form.abonoInicialRef.trim() || undefined,
             abonoInicialFormaPago: form.abonoInicialFormaPago,
           }
@@ -533,6 +529,7 @@ export default function NosDebePage() {
             }
           : { valor: 0 },
     };
+    const { valorAbonado: _valorAbonado, ...dataEdicion } = data;
 
     const options = {
       onSuccess: () => {
@@ -560,7 +557,7 @@ export default function NosDebePage() {
     };
     if (editingId) {
       actualizarMutation.mutate(
-        { id: editingId, data },
+        { id: editingId, data: dataEdicion },
         {
           ...options,
           onError: async (error) => {
@@ -578,7 +575,7 @@ export default function NosDebePage() {
               tipo: "credito",
               metodo: "PUT",
               endpoint: `/creditos/${editingId}`,
-              payload: data,
+              payload: dataEdicion,
             });
             toast({
               title: "Guardado sin conexión",
@@ -1453,13 +1450,13 @@ export default function NosDebePage() {
                 {!editingId && (parseFloat(form.valorAbonado) || 0) > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2 max-w-2xl">
                     <label className="block text-xs font-medium text-muted-foreground">
-                      Fecha de pago inicial (opcional)
+                      Fecha del abono inicial (igual a la factura)
                       <input
                         type="date"
-                        value={form.abonoInicialFecha}
-                        onChange={(e) => setForm({ ...form, abonoInicialFecha: e.target.value })}
-                        className="w-full mt-1 bg-background border border-border px-3 py-2 rounded-xl text-sm"
-                        aria-label="Fecha de pago inicial, opcional"
+                        value={form.fechaFactura}
+                        disabled
+                        className="w-full mt-1 bg-muted border border-border px-3 py-2 rounded-xl text-sm"
+                        aria-label="Fecha del abono inicial, igual a la fecha de factura"
                       />
                     </label>
                     <input

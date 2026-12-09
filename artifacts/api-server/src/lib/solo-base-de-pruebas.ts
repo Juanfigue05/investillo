@@ -17,9 +17,10 @@ const basesDePruebaPermitidas = new Set([
   "/investillo_test",
   "/investillo_test_aiven",
 ]);
+const nombreBaseTemporalPermitido = /^\/investillo_test_[a-z0-9_]+$/i.test(database.pathname);
 if (
   !hostsLocales.has(database.hostname) ||
-  !basesDePruebaPermitidas.has(database.pathname)
+  (!basesDePruebaPermitidas.has(database.pathname) && !nombreBaseTemporalPermitido)
 ) {
   throw new Error(
     "Pruebas bloqueadas: DATABASE_URL debe apuntar a una base local de pruebas permitida",

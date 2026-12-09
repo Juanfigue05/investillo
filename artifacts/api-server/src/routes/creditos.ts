@@ -60,6 +60,26 @@ type CreditoServicioInput = {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 class SaldoCreditoCambiadoError extends Error {}
+class PagosCreditoInconsistentesError extends Error {}
+class AbonoNoEncontradoError extends Error {}
+
+const FECHA_INICIO_DESCUENTO_INVENTARIO_CREDITOS = "2026-09-05";
+
+function esFechaHistoricaCredito(fechaFactura: string | null | undefined): boolean {
+  return Boolean(
+    fechaFactura
+      && /^\d{4}-\d{2}-\d{2}$/.test(fechaFactura)
+      && fechaFactura < FECHA_INICIO_DESCUENTO_INVENTARIO_CREDITOS,
+  );
+}
+
+function debeDescontarInventarioCredito(fechaFactura: string | null | undefined): boolean {
+  return Boolean(
+    fechaFactura
+      && /^\d{4}-\d{2}-\d{2}$/.test(fechaFactura)
+      && fechaFactura >= FECHA_INICIO_DESCUENTO_INVENTARIO_CREDITOS,
+  );
+}
 
 async function resolverClienteId(
   tx: Tx,
@@ -143,6 +163,21 @@ async function restaurarStockCredito(tx: Tx, productoId: number, cantidadLocal: 
     existencias.local + cantidadLocal,
     existencias.bodega + cantidadBodega,
   );
+}
+
+async function restaurarStockLineaCredito(
+  tx: Tx,
+  linea: typeof creditoLineasTable.$inferSelect,
+  fechaFactura: string | null | undefined,
+) {
+  if (!linea.productoId) return;
+  const local = toNum(linea.cantidadLocalDescontada);
+  const bodega = toNum(linea.cantidadBodegaDescontada);
+  if (local || bodega) {
+    await restaurarStockCredito(tx, linea.productoId, local, bodega);
+  } else if (debeDescontarInventarioCredito(fechaFactura)) {
+    await ajustarStock(tx, linea.productoId, -toNum(linea.cantidad));
+  }
 }
 
 async function ajustarTotalGanado(tx: Tx, trabajadorId: number, delta: number) {
@@ -369,6 +404,177 @@ function mapLinea(l: typeof creditoLineasTable.$inferSelect) {
     valorAbonado,
     valorRestante: Math.max(0, valorTotal - valorAbonado),
   };
+}
+
+function enCentavos(value: unknown): number {
+  const amount = toNum(value);
+  return Number.isFinite(amount) ? Math.round(amount * 100) : Number.NaN;
+}
+
+function esObjeto(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+async function validarConsistenciaPagos(tx: Tx, creditoId: number) {
+  const [credito] = await tx
+    .select()
+    .from(creditosTable)
+    .where(eq(creditosTable.id, creditoId))
+    .for("update");
+  if (!credito) throw new SaldoCreditoCambiadoError("Crédito no encontrado");
+
+  const lineas = await tx
+    .select()
+    .from(creditoLineasTable)
+    .where(eq(creditoLineasTable.creditoId, creditoId))
+    .orderBy(asc(creditoLineasTable.id))
+    .for("update");
+  const abonos = await tx
+    .select()
+    .from(abonosCreditosTable)
+    .where(eq(abonosCreditosTable.creditoId, creditoId))
+    .orderBy(asc(abonosCreditosTable.id))
+    .for("update");
+
+  const valorCabecera = enCentavos(credito.valorAbonado);
+  const valorLineas = lineas.reduce(
+    (total, linea) => total + enCentavos(linea.valorAbonado),
+    0,
+  );
+  const valorHistorial = abonos.reduce(
+    (total, abono) => total + enCentavos(abono.valorTotal),
+    0,
+  );
+  const saldoInicialSinHistorial = valorCabecera - valorHistorial;
+  const permiteSaldoInicialSinHistorial = esFechaHistoricaCredito(credito.fechaFactura);
+  if (!Number.isFinite(valorCabecera) || valorCabecera < 0
+    || !Number.isFinite(valorHistorial) || valorHistorial < 0
+    || valorLineas !== valorCabecera || saldoInicialSinHistorial < 0
+    || (saldoInicialSinHistorial > 0 && !permiteSaldoInicialSinHistorial)) {
+    throw new PagosCreditoInconsistentesError(
+      "Los abonos registrados no coinciden entre cabecera, líneas e historial; requiere revisión antes de editar.",
+    );
+  }
+
+  const lineasPorId = new Map(lineas.map((linea) => [linea.id, linea]));
+  const pagosPorLinea = new Map<number, number>();
+  for (const abono of abonos) {
+    let detalle: unknown;
+    try {
+      detalle = abono.lineaDetalle ? JSON.parse(abono.lineaDetalle) : null;
+    } catch {
+      throw new PagosCreditoInconsistentesError(
+        `El historial del abono ${abono.id} no se puede interpretar; requiere revisión.`,
+      );
+    }
+
+    const asignaciones = Array.isArray(detalle)
+      ? detalle
+      : esObjeto(detalle)
+        ? detalle.lineas
+        : undefined;
+    if (!Array.isArray(asignaciones)) {
+      throw new PagosCreditoInconsistentesError(
+        `El historial del abono ${abono.id} no contiene el detalle de sus líneas.`,
+      );
+    }
+
+    let totalDetalle = 0;
+    for (const asignacion of asignaciones) {
+      if (!esObjeto(asignacion)) {
+        throw new PagosCreditoInconsistentesError(
+          `El detalle del abono ${abono.id} contiene una línea inválida.`,
+        );
+      }
+      const lineaId = Number(asignacion.lineaId);
+      const valor = enCentavos(asignacion.valor);
+      if (!Number.isSafeInteger(lineaId) || !lineasPorId.has(lineaId)
+        || !Number.isFinite(valor) || valor <= 0) {
+        throw new PagosCreditoInconsistentesError(
+          `El detalle del abono ${abono.id} referencia una línea inexistente o un valor inválido.`,
+        );
+      }
+      totalDetalle += valor;
+      pagosPorLinea.set(lineaId, (pagosPorLinea.get(lineaId) ?? 0) + valor);
+    }
+    if (totalDetalle !== enCentavos(abono.valorTotal)) {
+      throw new PagosCreditoInconsistentesError(
+        `El detalle del abono ${abono.id} no coincide con su valor registrado.`,
+      );
+    }
+  }
+
+  let totalSaldoInicialSinHistorial = 0;
+  for (const linea of lineas) {
+    const valorAbonadoLinea = enCentavos(linea.valorAbonado);
+    const valorTotalLinea = enCentavos(toNum(linea.cantidad) * toNum(linea.precioVenta));
+    const valorPagadoEnHistorial = pagosPorLinea.get(linea.id) ?? 0;
+    if (!Number.isFinite(valorAbonadoLinea) || valorAbonadoLinea < 0
+      || !Number.isFinite(valorTotalLinea) || valorTotalLinea < valorAbonadoLinea
+      || valorPagadoEnHistorial > valorAbonadoLinea) {
+      throw new PagosCreditoInconsistentesError(
+        "Los abonos registrados superan el valor pagado de una línea o el total de la línea.",
+      );
+    }
+    const saldoInicialLinea = valorAbonadoLinea - valorPagadoEnHistorial;
+    totalSaldoInicialSinHistorial += saldoInicialLinea;
+    if (saldoInicialLinea > 0 && !permiteSaldoInicialSinHistorial) {
+      throw new PagosCreditoInconsistentesError(
+        "Los abonos iniciales y pagos por línea no coinciden con el historial; requiere revisión antes de editar.",
+      );
+    }
+  }
+  if (totalSaldoInicialSinHistorial !== saldoInicialSinHistorial) {
+    throw new PagosCreditoInconsistentesError(
+      "El saldo inicial sin historial no coincide entre cabecera y líneas.",
+    );
+  }
+
+  return {
+    credito,
+    lineas,
+    abonos,
+    saldoInicialSinHistorial,
+  };
+}
+
+function validarLineasEditadas(
+  lineas: CreditoLineaInput[],
+  estado: Awaited<ReturnType<typeof validarConsistenciaPagos>>,
+) {
+  const idsExistentes = new Set(estado.lineas.map((linea) => linea.id));
+  const valoresAbonadosExistentes = new Map(
+    estado.lineas.map((linea) => [linea.id, enCentavos(linea.valorAbonado)]),
+  );
+  const idsEnviados = new Set<number>();
+  for (const linea of lineas) {
+    const id = Number.isSafeInteger(linea.id) && Number(linea.id) > 0
+      ? Number(linea.id)
+      : undefined;
+    if (id !== undefined) {
+      if (!idsExistentes.has(id) || idsEnviados.has(id)) {
+        throw new PagosCreditoInconsistentesError(
+          "Una línea enviada no pertenece al crédito o está repetida.",
+        );
+      }
+      idsEnviados.add(id);
+    }
+    const valorAbonadoEsperado = id === undefined ? 0 : valoresAbonadosExistentes.get(id) ?? 0;
+    if (enCentavos(linea.valorAbonado ?? 0) !== valorAbonadoEsperado) {
+      throw new PagosCreditoInconsistentesError(
+        "No se puede cambiar ni redistribuir el valor pagado de las líneas.",
+      );
+    }
+  }
+  for (const linea of estado.lineas) {
+    const valorPagado = enCentavos(linea.valorAbonado);
+    const lineaId = linea.id;
+    if (valorPagado > 0 && !idsEnviados.has(lineaId)) {
+      throw new PagosCreditoInconsistentesError(
+        "No se puede eliminar una línea que tiene pagos registrados.",
+      );
+    }
+  }
 }
 
 async function mapCreditos(creditos: (typeof creditosTable.$inferSelect)[]) {
@@ -674,8 +880,16 @@ router.post("/", async (req, res) => {
     res.status(400).json({ error: "La fecha del abono inicial es obligatoria" });
     return;
   }
+  if (abonoInicial > 0 && abonoInicialFecha !== fechaFactura) {
+    res.status(400).json({ error: "La fecha del abono inicial debe coincidir con la fecha de la factura" });
+    return;
+  }
   if (abonoInicial > 0 && abonoInicialVentaFecha && !/^\d{4}-\d{2}-\d{2}$/.test(abonoInicialVentaFecha)) {
     res.status(400).json({ error: "La fecha de Ventas Diarias no es válida" });
+    return;
+  }
+  if (abonoInicial > 0 && abonoInicialVentaFecha && abonoInicialVentaFecha !== fechaFactura) {
+    res.status(400).json({ error: "La fecha del abono inicial en Ventas Diarias debe coincidir con la factura" });
     return;
   }
   if (Math.round(sumaInicial * 100) !== Math.round(abonoInicial * 100)) {
@@ -736,7 +950,8 @@ router.post("/", async (req, res) => {
       // Descontar stock por cada línea con producto vinculado
       for (let indice = 0; indice < lineas.length; indice++) {
         const linea = lineas[indice];
-        if (linea.productoId && lineasCreadas[indice]) {
+        if (linea.productoId && lineasCreadas[indice]
+          && debeDescontarInventarioCredito(fechaFactura)) {
           const distribucion = await descontarStockCredito(tx, linea.productoId, parseFloat(String(linea.cantidad)));
           await tx.update(creditoLineasTable).set({
             cantidadLocalDescontada: String(distribucion.cantidadLocal),
@@ -917,6 +1132,18 @@ router.put("/:id", async (req, res) => {
       .where(eq(creditosTable.id, id))
       .for("update");
     if (!creditoActual) throw new Error("Credito no encontrado");
+    let estadoPagos: Awaited<ReturnType<typeof validarConsistenciaPagos>> | undefined;
+    if (Array.isArray(lineas) || fechaFactura !== undefined) {
+      estadoPagos = await validarConsistenciaPagos(tx, id);
+      if (Array.isArray(lineas)) validarLineasEditadas(lineas, estadoPagos);
+    }
+    if (estadoPagos?.saldoInicialSinHistorial
+      && fechaFactura !== undefined
+      && !esFechaHistoricaCredito(fechaFactura)) {
+      throw new PagosCreditoInconsistentesError(
+        "No se puede mover a una fecha actual un crédito con saldo histórico sin historial de pagos.",
+      );
+    }
     const valorAbonadoActual = toNum(creditoActual.valorAbonado);
     const valorAbonadoEditado = valorAbonado === undefined
       ? valorAbonadoActual
@@ -973,19 +1200,12 @@ router.put("/:id", async (req, res) => {
         if (Math.round(totalAbonadoLineas * 100) !== Math.round(valorAbonadoActual * 100)) {
           throw new Error("La suma de los abonos de las líneas debe coincidir con los pagos registrados");
         }
-      const oldLineas = await tx
-        .select()
-        .from(creditoLineasTable)
-        .where(eq(creditoLineasTable.creditoId, id))
-        .orderBy(asc(creditoLineasTable.id));
+      if (!estadoPagos) throw new Error("No se validó el historial de pagos");
+      const oldLineas = estadoPagos.lineas;
       const idsLineasExistentes = new Set(oldLineas.map((linea) => linea.id));
 
       for (const linea of oldLineas) {
-        if (!linea.productoId) continue;
-        const local = toNum(linea.cantidadLocalDescontada);
-        const bodega = toNum(linea.cantidadBodegaDescontada);
-        if (local || bodega) await restaurarStockCredito(tx, linea.productoId, local, bodega);
-        else await ajustarStock(tx, linea.productoId, -toNum(linea.cantidad));
+        await restaurarStockLineaCredito(tx, linea, creditoActual.fechaFactura);
       }
 
       const keepIds = lineas
@@ -1033,7 +1253,7 @@ router.put("/:id", async (req, res) => {
             }],
       );
       for (const linea of nuevasLineas) {
-        if (!linea.productoId) continue;
+        if (!linea.productoId || !debeDescontarInventarioCredito(fechaFactura ?? creditoActual.fechaFactura)) continue;
         const distribucion = await descontarStockCredito(tx, linea.productoId, toNum(linea.cantidad));
         await tx.update(creditoLineasTable).set({
           cantidadLocalDescontada: String(distribucion.cantidadLocal),
@@ -1044,6 +1264,34 @@ router.put("/:id", async (req, res) => {
       // La distribución de abonos puede cambiar al editar las líneas o el total.
       // Reconstruir las filas evita que Ventas Diarias conserve el estado anterior.
       ventasGeneradas = await rebuildVentasCredito(tx, updated);
+    } else if (fechaFactura !== undefined
+      && debeDescontarInventarioCredito(creditoActual.fechaFactura)
+        !== debeDescontarInventarioCredito(fechaFactura)) {
+      const lineasActuales = await tx
+        .select()
+        .from(creditoLineasTable)
+        .where(eq(creditoLineasTable.creditoId, id))
+        .orderBy(asc(creditoLineasTable.id))
+        .for("update");
+      for (const linea of lineasActuales) {
+        await restaurarStockLineaCredito(tx, linea, creditoActual.fechaFactura);
+        if (linea.productoId) {
+          await tx.update(creditoLineasTable).set({
+            cantidadLocalDescontada: "0",
+            cantidadBodegaDescontada: "0",
+          }).where(eq(creditoLineasTable.id, linea.id));
+        }
+      }
+      if (debeDescontarInventarioCredito(fechaFactura)) {
+        for (const linea of lineasActuales) {
+          if (!linea.productoId) continue;
+          const distribucion = await descontarStockCredito(tx, linea.productoId, toNum(linea.cantidad));
+          await tx.update(creditoLineasTable).set({
+            cantidadLocalDescontada: String(distribucion.cantidadLocal),
+            cantidadBodegaDescontada: String(distribucion.cantidadBodega),
+          }).where(eq(creditoLineasTable.id, linea.id));
+        }
+      }
     }
 
     // Sincronizar mano de obra solo si el campo viene en el body (undefined = sin cambios)
@@ -1095,6 +1343,10 @@ router.put("/:id", async (req, res) => {
     return { credito: updated, manoObraId, servicioIds, ventasGeneradas };
     });
   } catch (err) {
+    if (err instanceof PagosCreditoInconsistentesError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     res.status(400).json({ error: err instanceof Error ? err.message : "Error al actualizar el crédito" });
     return;
   }
@@ -1183,6 +1435,7 @@ router.post("/:id/abono", async (req, res) => {
       .where(eq(creditosTable.id, creditoId))
       .for("update");
     if (!creditoActual) throw new SaldoCreditoCambiadoError("Crédito no encontrado");
+    await validarConsistenciaPagos(tx, creditoId);
     const saldoActual = toNum(creditoActual.valorCredito) - toNum(creditoActual.valorAbonado);
     if (exceedsCurrencyAmount(appliedTotal, saldoActual)) {
       throw new SaldoCreditoCambiadoError("El saldo cambió; actualiza el crédito e intenta de nuevo");
@@ -1295,6 +1548,10 @@ router.post("/:id/abono", async (req, res) => {
       res.status(409).json({ error: err.message });
       return;
     }
+    if (err instanceof PagosCreditoInconsistentesError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     throw err;
   }
   res.json({
@@ -1360,8 +1617,11 @@ router.delete("/:id/abono/:abonoId", async (req, res) => {
 
   try {
     const credito = await db.transaction(async (tx) => {
+      const estado = await validarConsistenciaPagos(tx, creditoId);
+      const abonoActual = estado.abonos.find((registro) => registro.id === abonoId);
+      if (!abonoActual) throw new AbonoNoEncontradoError("Abono no encontrado");
       // 1. Revertir el valorAbonado de las líneas y del crédito — vuelven a quedar "sin pagar"
-      await revertirAbono(tx, abono);
+      await revertirAbono(tx, abonoActual);
 
       // 2. Borrar la(s) fila(s) que este abono había creado automáticamente en Ventas Diarias
       await tx.delete(ventasDiariasTable).where(eq(ventasDiariasTable.creditoAbonoId, abonoId));
@@ -1378,7 +1638,19 @@ router.delete("/:id/abono/:abonoId", async (req, res) => {
     if (!credito) { res.json({ ok: true }); return; }
     res.json(await mapCredito(credito));
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    if (err instanceof PagosCreditoInconsistentesError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
+    if (err instanceof SaldoCreditoCambiadoError) {
+      res.status(404).json({ error: "Crédito no encontrado" });
+      return;
+    }
+    if (err instanceof AbonoNoEncontradoError) {
+      res.status(404).json({ error: err.message });
+      return;
+    }
+    throw err;
   }
 });
 
@@ -1403,20 +1675,16 @@ router.put("/:id/abono/:abonoId", async (req, res) => {
     return;
   }
 
-  const [abono] = await db
-    .select()
-    .from(abonosCreditosTable)
-    .where(and(eq(abonosCreditosTable.id, abonoId), eq(abonosCreditosTable.creditoId, creditoId)));
-
-  if (!abono) { res.status(404).json({ error: "Abono no encontrado" }); return; }
-
-  const [credito] = await db.select().from(creditosTable).where(eq(creditosTable.id, creditoId));
-  if (!credito) { res.status(404).json({ error: "Crédito no encontrado" }); return; }
-
-  const updated = await db.transaction(async (tx) => {
+  let updated;
+  try {
+    updated = await db.transaction(async (tx) => {
+    const estado = await validarConsistenciaPagos(tx, creditoId);
+    const abonoActual = estado.abonos.find((registro) => registro.id === abonoId);
+    if (!abonoActual) throw new AbonoNoEncontradoError("Abono no encontrado");
+    const creditoActual = estado.credito;
     const ventasGeneradas: Array<{ id: number }> = [];
     // Revertir el abono anterior
-    await revertirAbono(tx, abono);
+    await revertirAbono(tx, abonoActual);
 
     // Releer líneas del crédito después de la reversión
     const lineIds = lineas.map((l) => l.lineaId);
@@ -1442,8 +1710,8 @@ router.put("/:id/abono/:abonoId", async (req, res) => {
     }
     const creditLineOrder = new Map(creditLines.map((linea, index) => [linea.id, index]));
     applied.sort((left, right) => (creditLineOrder.get(left.linea.id) ?? 0) - (creditLineOrder.get(right.linea.id) ?? 0));
-    const saldoDisponible = toNum(credito.valorCredito)
-      - (toNum(credito.valorAbonado) - toNum(abono.valorTotal));
+    const saldoDisponible = toNum(creditoActual.valorCredito)
+      - (toNum(creditoActual.valorAbonado) - toNum(abonoActual.valorTotal));
     if (applied.length === 0 || exceedsCurrencyAmount(appliedTotal, saldoDisponible)
       || Math.round(appliedTotal * 100) !== Math.round(abonoTotal * 100)) {
       throw new Error("El abono supera el saldo disponible");
@@ -1509,7 +1777,22 @@ router.put("/:id/abono/:abonoId", async (req, res) => {
     }
     await tx.insert(operacionesSincronizadasTable).values({ operationId, tipo: "credito", recursoId: creditoId }).onConflictDoNothing();
     return { credito: updatedCredito, ventasGeneradas };
-  });
+    });
+  } catch (err) {
+    if (err instanceof PagosCreditoInconsistentesError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
+    if (err instanceof SaldoCreditoCambiadoError) {
+      res.status(404).json({ error: "Crédito no encontrado" });
+      return;
+    }
+    if (err instanceof AbonoNoEncontradoError) {
+      res.status(404).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
 
   
   res.json({
@@ -1524,34 +1807,48 @@ router.delete("/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const [ya] = await db.select().from(operacionesSincronizadasTable).where(eq(operacionesSincronizadasTable.operationId, operationId));
   if (ya) { res.status(200).json({ ok: true, yaProcesado: true, recursoId: ya.recursoId }); return; }
-  await db.transaction(async (tx) => {
-    // Revertir y eliminar la mano de obra vinculada (resta totalGanado de los trabajadores)
-    const [existing] = await tx.select().from(creditosTable).where(eq(creditosTable.id, id));
-    if (existing) await syncServiciosCredito(tx, existing, []);
-    // Restaurar stock de todas las líneas con producto vinculado
-    const lineasAEliminar = await tx
-      .select()
-      .from(creditoLineasTable)
-      .where(eq(creditoLineasTable.creditoId, id));
-    for (const linea of lineasAEliminar) {
-      if (linea.productoId) {
-        const local = toNum(linea.cantidadLocalDescontada);
-        const bodega = toNum(linea.cantidadBodegaDescontada);
-        if (local || bodega) await restaurarStockCredito(tx, linea.productoId, local, bodega);
-        else await ajustarStock(tx, linea.productoId, -toNum(linea.cantidad));
+  try {
+    await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(creditosTable)
+        .where(eq(creditosTable.id, id))
+        .for("update");
+      if (existing) {
+        await validarConsistenciaPagos(tx, id);
+        await syncServiciosCredito(tx, existing, []);
       }
+
+      const lineasAEliminar = await tx
+        .select()
+        .from(creditoLineasTable)
+        .where(eq(creditoLineasTable.creditoId, id))
+        .for("update");
+      for (const linea of lineasAEliminar) {
+        await restaurarStockLineaCredito(tx, linea, existing?.fechaFactura);
+      }
+
+      const abonosAEliminar = await tx
+        .select({ id: abonosCreditosTable.id })
+        .from(abonosCreditosTable)
+        .where(eq(abonosCreditosTable.creditoId, id));
+      const abonoIds = abonosAEliminar.map((a) => a.id);
+      if (abonoIds.length > 0) {
+        await tx.delete(ventasDiariasTable).where(inArray(ventasDiariasTable.creditoAbonoId, abonoIds));
+      }
+      await tx.delete(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id));
+      await tx.delete(abonosCreditosTable).where(eq(abonosCreditosTable.creditoId, id));
+      await tx.delete(creditosTable).where(eq(creditosTable.id, id));
+      if (!req.header("x-sync-apply")) await tx.insert(eventosSincronizacionTable).values({ operationId, entidad: "credito", entidadId: String(id), tipo: "eliminar", metodo: "DELETE", endpoint: `/creditos/${id}`, payload: {}, origen: "local" });
+      await tx.insert(operacionesSincronizadasTable).values({ operationId, tipo: "credito", recursoId: id }).onConflictDoNothing();
+    });
+  } catch (err) {
+    if (err instanceof PagosCreditoInconsistentesError) {
+      res.status(409).json({ error: err.message });
+      return;
     }
-        const abonosAEliminar = await tx.select({ id: abonosCreditosTable.id }).from(abonosCreditosTable).where(eq(abonosCreditosTable.creditoId, id));
-    const abonoIds = abonosAEliminar.map((a) => a.id);
-    if (abonoIds.length > 0) {
-      await tx.delete(ventasDiariasTable).where(inArray(ventasDiariasTable.creditoAbonoId, abonoIds));
-    }
-    await tx.delete(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id));
-    await tx.delete(abonosCreditosTable).where(eq(abonosCreditosTable.creditoId, id));
-    await tx.delete(creditosTable).where(eq(creditosTable.id, id));
-    if (!req.header("x-sync-apply")) await tx.insert(eventosSincronizacionTable).values({ operationId, entidad: "credito", entidadId: String(id), tipo: "eliminar", metodo: "DELETE", endpoint: `/creditos/${id}`, payload: {}, origen: "local" });
-    await tx.insert(operacionesSincronizadasTable).values({ operationId, tipo: "credito", recursoId: id }).onConflictDoNothing();
-  });
+    throw err;
+  }
   res.json({ mensaje: "Credito eliminado" });
 });
 
