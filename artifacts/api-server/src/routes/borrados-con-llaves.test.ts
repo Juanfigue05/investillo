@@ -223,12 +223,14 @@ describe("borrados con llaves foráneas activas", () => {
       cantidad: "1",
       productoNombre: "Producto de prueba",
       precioVenta: "100",
+      valorAbonado: "100",
     }).returning({ id: creditoLineasTable.id });
     lineaIds.add(linea.id);
     const [abono] = await db.insert(abonosCreditosTable).values({
       creditoId: credito.id,
       fecha: new Date().toISOString().slice(0, 10),
       valorTotal: "100",
+      lineaDetalle: JSON.stringify({ lineas: [{ lineaId: linea.id, valor: 100 }] }),
     }).returning({ id: abonosCreditosTable.id });
     abonoIds.add(abono.id);
     const [labor] = await db.insert(manoObraTable).values({
