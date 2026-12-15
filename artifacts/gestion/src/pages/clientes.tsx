@@ -1523,7 +1523,7 @@ export default function Clientes() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="estado-cuenta-titulo"
-              className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
+              className="max-h-[94vh] w-full max-w-[1600px] overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
             >
               <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-card px-5 py-4 sm:px-6">
                 <div className="min-w-0">
@@ -1676,7 +1676,7 @@ export default function Clientes() {
                     </span>
                   </div>
                   {creditosPendientesCuenta.length > 0 ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {creditosPendientesCuenta.map((credito) => (
                         <article
                           key={credito.id}
@@ -1741,7 +1741,7 @@ export default function Clientes() {
                     </p>
                   </div>
                   {movimientosCuenta.length > 0 ? (
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {movimientosCuenta.map((movimiento) => (
                         <article
                           key={movimiento.id}
