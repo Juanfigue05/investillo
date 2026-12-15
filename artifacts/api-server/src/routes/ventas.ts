@@ -400,10 +400,12 @@ router.put("/reordenar", async (req, res) => {
     }
 
     const posiciones = ids.map((_, i) => i + 1);
+    const idsArray = sql`ARRAY[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::int[]`;
+    const posicionesArray = sql`ARRAY[${sql.join(posiciones.map((posicion) => sql`${posicion}`), sql`, `)}]::int[]`;
     const filtroFecha = fecha ? sql`AND v.fecha = ${fecha}::date` : sql``;
     await tx.execute(sql`
       UPDATE ventas_diarias AS v SET orden = u.orden
-       FROM UNNEST(${ids}::int[], ${posiciones}::int[]) AS u(id, orden)
+       FROM UNNEST(${idsArray}, ${posicionesArray}) AS u(id, orden)
         WHERE v.id = u.id
         ${filtroFecha}
     `);
