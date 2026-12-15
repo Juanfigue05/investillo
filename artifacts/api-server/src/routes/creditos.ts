@@ -16,6 +16,13 @@ import {
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { fechaHoyColombia } from "../lib/fecha";
 import { esLineaManoObra } from "../lib/conceptos-mano-obra";
+import { validarLineasPagadas } from "../lib/credito-lineas-edicion";
+import {
+  claveBloqueoGlobalOrdenVentas,
+  claveBloqueoOrdenVentas,
+  compararVentasPorOrden,
+  reconciliarVentasEnOrden,
+} from "../lib/orden-ventas-diarias";
 import {
   bloquearProducto,
   guardarExistencias,
@@ -62,8 +69,69 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 class SaldoCreditoCambiadoError extends Error {}
 class PagosCreditoInconsistentesError extends Error {}
 class AbonoNoEncontradoError extends Error {}
+class CreditoDuplicadoError extends Error {}
 
 const FECHA_INICIO_DESCUENTO_INVENTARIO_CREDITOS = "2026-09-05";
+
+function normalizarReferenciaCredito(valor: string | null | undefined): string {
+  return (valor || "").trim().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function esClienteEquivalente(a: string, b: string): boolean {
+  const normalizadoA = normalizarReferenciaCredito(a);
+  const normalizadoB = normalizarReferenciaCredito(b);
+  if (!normalizadoA || !normalizadoB) return false;
+  if (normalizadoA === normalizadoB) return true;
+
+  const anterior = Array.from({ length: normalizadoB.length + 1 }, (_, index) => index);
+  for (let fila = 1; fila <= normalizadoA.length; fila++) {
+    let diagonalAnterior = anterior[0];
+    anterior[0] = fila;
+    for (let columna = 1; columna <= normalizadoB.length; columna++) {
+      const valorAnterior = anterior[columna];
+      anterior[columna] = Math.min(
+        anterior[columna] + 1,
+        anterior[columna - 1] + 1,
+        diagonalAnterior + (normalizadoA[fila - 1] === normalizadoB[columna - 1] ? 0 : 1),
+      );
+      diagonalAnterior = valorAnterior;
+    }
+  }
+  return 1 - anterior[normalizadoB.length] / Math.max(normalizadoA.length, normalizadoB.length) >= 0.85;
+}
+
+async function validarReferenciaCreditoUnica(
+  tx: Tx,
+  tipo: string,
+  concepto: string | null | undefined,
+  nombreCliente: string,
+  excluirId?: number,
+): Promise<void> {
+  const conceptoNormalizado = normalizarReferenciaCredito(concepto);
+  const clienteNormalizado = normalizarReferenciaCredito(nombreCliente);
+  if (!conceptoNormalizado || !clienteNormalizado) return;
+
+  const clave = JSON.stringify([tipo, conceptoNormalizado]);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${clave}))`);
+
+  const existentes = await tx.select({
+    id: creditosTable.id,
+    concepto: creditosTable.concepto,
+    nombreCliente: creditosTable.nombreCliente,
+  }).from(creditosTable).where(eq(creditosTable.tipo, tipo));
+  const duplicado = existentes.find((credito) =>
+    credito.id !== excluirId &&
+    normalizarReferenciaCredito(credito.concepto) === conceptoNormalizado &&
+    esClienteEquivalente(credito.nombreCliente, nombreCliente),
+  );
+  if (duplicado) {
+    throw new CreditoDuplicadoError(
+      `Ya existe el crédito ${duplicado.concepto} para ${duplicado.nombreCliente}; no se puede repetir la misma referencia.`,
+    );
+  }
+}
 
 function esFechaHistoricaCredito(fechaFactura: string | null | undefined): boolean {
   return Boolean(
@@ -542,39 +610,12 @@ function validarLineasEditadas(
   lineas: CreditoLineaInput[],
   estado: Awaited<ReturnType<typeof validarConsistenciaPagos>>,
 ) {
-  const idsExistentes = new Set(estado.lineas.map((linea) => linea.id));
-  const valoresAbonadosExistentes = new Map(
-    estado.lineas.map((linea) => [linea.id, enCentavos(linea.valorAbonado)]),
-  );
-  const idsEnviados = new Set<number>();
-  for (const linea of lineas) {
-    const id = Number.isSafeInteger(linea.id) && Number(linea.id) > 0
-      ? Number(linea.id)
-      : undefined;
-    if (id !== undefined) {
-      if (!idsExistentes.has(id) || idsEnviados.has(id)) {
-        throw new PagosCreditoInconsistentesError(
-          "Una línea enviada no pertenece al crédito o está repetida.",
-        );
-      }
-      idsEnviados.add(id);
-    }
-    const valorAbonadoEsperado = id === undefined ? 0 : valoresAbonadosExistentes.get(id) ?? 0;
-    if (enCentavos(linea.valorAbonado ?? 0) !== valorAbonadoEsperado) {
-      throw new PagosCreditoInconsistentesError(
-        "No se puede cambiar ni redistribuir el valor pagado de las líneas.",
-      );
-    }
+  const error = validarLineasPagadas(lineas, estado.lineas);
+  if (!error) return;
+  if (error.tipo === "conflicto") {
+    throw new PagosCreditoInconsistentesError(error.mensaje);
   }
-  for (const linea of estado.lineas) {
-    const valorPagado = enCentavos(linea.valorAbonado);
-    const lineaId = linea.id;
-    if (valorPagado > 0 && !idsEnviados.has(lineaId)) {
-      throw new PagosCreditoInconsistentesError(
-        "No se puede eliminar una línea que tiene pagos registrados.",
-      );
-    }
-  }
+  throw new Error(error.mensaje);
 }
 
 async function mapCreditos(creditos: (typeof creditosTable.$inferSelect)[]) {
@@ -902,6 +943,12 @@ router.post("/", async (req, res) => {
     credito = await db.transaction(async (tx) => {
     let lineasDelCredito: Array<{ id: number }> = [];
       const ventasGeneradas: Array<{ id: number }> = [];
+        await validarReferenciaCreditoUnica(
+          tx,
+          tipo ?? "credito",
+          concepto,
+          nombreCliente,
+        );
       const clienteId = await resolverClienteId(tx, nombreCliente, telefonoCliente);
       const [created] = await tx
       .insert(creditosTable)
@@ -1048,6 +1095,10 @@ router.post("/", async (req, res) => {
     };
     });
   } catch (err) {
+    if (err instanceof CreditoDuplicadoError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     res.status(400).json({ error: err instanceof Error ? err.message : "Error al crear el crédito" });
     return;
   }
@@ -1132,6 +1183,13 @@ router.put("/:id", async (req, res) => {
       .where(eq(creditosTable.id, id))
       .for("update");
     if (!creditoActual) throw new Error("Credito no encontrado");
+    await validarReferenciaCreditoUnica(
+      tx,
+      tipo ?? creditoActual.tipo,
+      concepto === undefined ? creditoActual.concepto : concepto,
+      nombreCliente ?? creditoActual.nombreCliente,
+      id,
+    );
     let estadoPagos: Awaited<ReturnType<typeof validarConsistenciaPagos>> | undefined;
     if (Array.isArray(lineas) || fechaFactura !== undefined) {
       estadoPagos = await validarConsistenciaPagos(tx, id);
@@ -1343,6 +1401,10 @@ router.put("/:id", async (req, res) => {
     return { credito: updated, manoObraId, servicioIds, ventasGeneradas };
     });
   } catch (err) {
+    if (err instanceof CreditoDuplicadoError) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     if (err instanceof PagosCreditoInconsistentesError) {
       res.status(409).json({ error: err.message });
       return;
@@ -1565,6 +1627,7 @@ router.post("/:id/abono", async (req, res) => {
 async function revertirAbono(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   abono: typeof abonosCreditosTable.$inferSelect,
+  eliminarVentas = true,
 ) {
   // 1. Revertir valorAbonado en cada línea de crédito
   const _detRaw = abono.lineaDetalle ? JSON.parse(abono.lineaDetalle) : [];
@@ -1594,10 +1657,11 @@ async function revertirAbono(
       .set({ valorAbonado: String(nuevoAbonado), actualizadoEn: new Date() })
       .where(eq(creditosTable.id, abono.creditoId));
   }
-  // 3. Eliminar filas de ventas_diarias vinculadas
-  await tx
-    .delete(ventasDiariasTable)
-    .where(eq(ventasDiariasTable.creditoAbonoId, abono.id));
+  if (eliminarVentas) {
+    await tx
+      .delete(ventasDiariasTable)
+      .where(eq(ventasDiariasTable.creditoAbonoId, abono.id));
+  }
 }
 
 // DELETE /creditos/:id/abono/:abonoId — elimina un pago y revierte ventas
@@ -1684,7 +1748,7 @@ router.put("/:id/abono/:abonoId", async (req, res) => {
     const creditoActual = estado.credito;
     const ventasGeneradas: Array<{ id: number }> = [];
     // Revertir el abono anterior
-    await revertirAbono(tx, abonoActual);
+    await revertirAbono(tx, abonoActual, false);
 
     // Releer líneas del crédito después de la reversión
     const lineIds = lineas.map((l) => l.lineaId);
@@ -1881,6 +1945,25 @@ function refCredito(credito: typeof creditosTable.$inferSelect, customRef?: stri
   return [credito.concepto, nombre, fecha].filter(Boolean).join(" ");
 }
 
+async function guardarFilaVentaPago(
+  tx: Tx,
+  values: typeof ventasDiariasTable.$inferInsert,
+  ventaExistenteId?: number,
+): Promise<{ id: number }> {
+  if (ventaExistenteId !== undefined) {
+    const [actualizada] = await tx.update(ventasDiariasTable)
+      .set(values)
+      .where(eq(ventasDiariasTable.id, ventaExistenteId))
+      .returning({ id: ventasDiariasTable.id });
+    if (!actualizada) throw new Error(`No se encontró la venta ${ventaExistenteId} al actualizar el crédito`);
+    return actualizada;
+  }
+  const [creada] = await tx.insert(ventasDiariasTable)
+    .values(values)
+    .returning({ id: ventasDiariasTable.id });
+  return creada;
+}
+
 /**
  * Crea la fila de ventas_diarias correspondiente al pago (total o parcial) de una línea.
  * - Pago completo de producto → fila "venta" (suma al total).
@@ -1899,14 +1982,19 @@ async function crearFilaVentaPago(
   customRef?: string,
   formaPago?: string,
   registrarIvaVentasDiarias = true,
-): Promise<{ id: number }> {
+  ventaExistenteId?: number,
+): Promise<{ id: number } | null> {
   const referencia = refCredito(credito, customRef);
   const etiqueta = credito.tipo === "nosdebe" ? "Nos Debe" : "crédito";
+
+  if (linea.productoNombre === IVA_NOMBRE && !registrarIvaVentasDiarias) {
+    return null;
+  }
 
   if (pagaCompleto && esLineaManoObra(linea.productoNombre, linea.productoId)) {
     const { nombres, detalle } = await trabajadoresManoObra(tx, credito.id, linea.productoNombre);
     const valor = toNum(linea.cantidad) * toNum(linea.precioVenta);
-    const [venta] = await tx.insert(ventasDiariasTable).values({
+    return guardarFilaVentaPago(tx, {
       fecha,
       referencia,
       tipoLinea: "manoobra",
@@ -1922,14 +2010,13 @@ async function crearFilaVentaPago(
       formaPago: formaPago || null,
       origen: "abono_credito",
       afectaInventario: false,
-    }).returning({ id: ventasDiariasTable.id });
-    return venta;
+    }, ventaExistenteId);
   }
 
   // Línea IVA: no inflaciona ventas ni beneficio — se registra como abono sin ganancia
   if (pagaCompleto && linea.productoNombre === IVA_NOMBRE) {
     const valor = toNum(linea.cantidad) * toNum(linea.precioVenta);
-    const [venta] = await tx.insert(ventasDiariasTable).values({
+    return guardarFilaVentaPago(tx, {
       fecha,
       referencia,
       tipoLinea: "credito",
@@ -1945,15 +2032,14 @@ async function crearFilaVentaPago(
       formaPago: formaPago || null,
       origen: "abono_credito",
       afectaInventario: false,
-    }).returning({ id: ventasDiariasTable.id });
-    return venta;
+    }, ventaExistenteId);
   }
 
   if (pagaCompleto) {
     const pvUnidad = toNum(linea.precioVenta);
     const pcUnidad = toNum(linea.precioCompra ?? "0");
     const cant = toNum(linea.cantidad);
-    const [venta] = await tx.insert(ventasDiariasTable).values({
+    return guardarFilaVentaPago(tx, {
       fecha,
       referencia,
       tipoLinea: "venta",
@@ -1971,11 +2057,10 @@ async function crearFilaVentaPago(
       formaPago: formaPago || null,
       origen: "abono_credito",
       afectaInventario: false,
-    }).returning({ id: ventasDiariasTable.id });
-    return venta;
+    }, ventaExistenteId);
   }
 
-  const [venta] = await tx.insert(ventasDiariasTable).values({
+  return guardarFilaVentaPago(tx, {
     fecha,
     referencia,
     tipoLinea: "credito",
@@ -1991,21 +2076,23 @@ async function crearFilaVentaPago(
     formaPago: formaPago || null,
     origen: "abono_credito",
     afectaInventario: false,
-  }).returning({ id: ventasDiariasTable.id });
-  return venta;
+  }, ventaExistenteId);
 }
 
 /**
- * Reconstruye TODAS las filas de ventas_diarias asociadas a los pagos de un crédito,
- * reproduciendo los abonos en orden cronológico. Garantiza que tras editar o eliminar
- * un pago exista a lo sumo una fila venta/manoobra por línea totalmente saldada y
- * filas "Abono A" para los pagos parciales.
+ * Sincroniza las filas de ventas_diarias con los pagos del crédito en orden cronológico.
+ * Conserva los IDs/posiciones existentes, elimina solo filas obsoletas e inserta las nuevas
+ * debajo de las demás filas del crédito.
  */
 async function rebuildVentasCredito(
   tx: Tx,
   credito: typeof creditosTable.$inferSelect,
 ): Promise<Array<{ id: number }>> {
   const ventasGeneradas: Array<{ id: number }> = [];
+  // Shared global gate allows different dates to proceed while excluding date-less reorders.
+  await tx.execute(sql`
+    SELECT pg_advisory_xact_lock_shared(hashtext(${claveBloqueoGlobalOrdenVentas()}))
+  `);
   const abonos = await tx
     .select()
     .from(abonosCreditosTable)
@@ -2013,11 +2100,63 @@ async function rebuildVentasCredito(
     .orderBy(abonosCreditosTable.creadoEn, abonosCreditosTable.id);
   // Solo se pueden reconstruir los abonos con detalle por línea
   const conDetalle = abonos.filter((a) => a.lineaDetalle);
-  if (conDetalle.length > 0) {
-    await tx.delete(ventasDiariasTable).where(
-      inArray(ventasDiariasTable.creditoAbonoId, conDetalle.map((a) => a.id)),
+  const idsAbonos = conDetalle.map((abono) => abono.id);
+  const filasAfectadasAntes = idsAbonos.length > 0
+    ? await tx.select().from(ventasDiariasTable)
+      .where(inArray(ventasDiariasTable.creditoAbonoId, idsAbonos))
+    : [];
+  const filasAnclaAntes = abonos.length > 0
+    ? await tx.select({
+        id: ventasDiariasTable.id,
+        fecha: ventasDiariasTable.fecha,
+      }).from(ventasDiariasTable)
+      .where(inArray(ventasDiariasTable.creditoAbonoId, abonos.map((abono) => abono.id)))
+    : [];
+  const fechasVentaAbonos = conDetalle.map((abono) => {
+    const detalle = JSON.parse(abono.lineaDetalle!);
+    const fecha = Array.isArray(detalle) ? abono.fecha : (detalle.ventaFecha || abono.fecha);
+    return String(fecha).slice(0, 10);
+  });
+  const fechasAfectadas = [...new Set([
+    ...filasAfectadasAntes.map((fila) => String(fila.fecha).slice(0, 10)),
+    ...filasAnclaAntes.map((fila) => String(fila.fecha).slice(0, 10)),
+    ...fechasVentaAbonos,
+  ])];
+  for (const fecha of [...fechasAfectadas].sort()) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${claveBloqueoOrdenVentas(fecha)}))`);
+  }
+  const filasPorDiaAntes = fechasAfectadas.length > 0
+    ? await tx.select().from(ventasDiariasTable)
+      .where(inArray(ventasDiariasTable.fecha, fechasAfectadas))
+    : [];
+  const ordenOriginalPorDia = new Map<string, number[]>();
+  for (const fecha of fechasAfectadas) {
+    ordenOriginalPorDia.set(
+      fecha,
+      filasPorDiaAntes
+        .filter((fila) => String(fila.fecha).slice(0, 10) === fecha)
+        .sort(compararVentasPorOrden)
+        .map((fila) => fila.id),
     );
   }
+  const filasPendientesPorAbono = new Map<number, Array<{ id: number }>>();
+  const filasIvaPendientesPorAbono = new Map<number, Array<{ id: number }>>();
+  for (const fila of [...filasAfectadasAntes].sort((a, b) => a.id - b.id)) {
+    const abonoId = fila.creditoAbonoId!;
+    if (
+      fila.productoNombre?.startsWith("IVA pagado: ") ||
+      fila.productoNombre === `Abono A: ${IVA_NOMBRE}`
+    ) {
+      const filasIva = filasIvaPendientesPorAbono.get(abonoId) ?? [];
+      filasIva.push({ id: fila.id });
+      filasIvaPendientesPorAbono.set(abonoId, filasIva);
+      continue;
+    }
+    const filas = filasPendientesPorAbono.get(abonoId) ?? [];
+    filas.push({ id: fila.id });
+    filasPendientesPorAbono.set(abonoId, filas);
+  }
+  const idsExistentesUsados = new Set<number>();
 
   const lineas = await tx.select().from(creditoLineasTable).where(eq(creditoLineasTable.creditoId, credito.id)).orderBy(asc(creditoLineasTable.id));
   const byId = new Map(lineas.map((l) => [l.id, l]));
@@ -2048,7 +2187,15 @@ async function rebuildVentasCredito(
       const restante = Math.max(0, total - antes);
       const pagaCompleto = Math.abs(valor - restante) < 1;
       const fechaVenta = Array.isArray(_raw) ? abono.fecha : (_raw.ventaFecha || abono.fecha);
-      ventasGeneradas.push(await crearFilaVentaPago(
+      const esLineaIva = linea.productoNombre === IVA_NOMBRE;
+      const ventaExistente = esLineaIva
+        ? filasIvaPendientesPorAbono.get(abono.id)?.shift()
+        : filasPendientesPorAbono.get(abono.id)?.shift();
+      if (esLineaIva && !registrarIva) {
+        running.set(lineaId, antes + valor);
+        continue;
+      }
+      const ventaGenerada = await crearFilaVentaPago(
         tx,
         credito,
         linea,
@@ -2059,8 +2206,67 @@ async function rebuildVentasCredito(
         abonoCustomRef,
         abonoFormaPago,
         registrarIva,
-      ));
+        ventaExistente?.id,
+      );
+      if (!ventaGenerada) {
+        running.set(lineaId, antes + valor);
+        continue;
+      }
+      ventasGeneradas.push(ventaGenerada);
+      if (ventaExistente) idsExistentesUsados.add(ventaExistente.id);
       running.set(lineaId, antes + valor);
+    }
+  }
+
+  const idsExistentesEliminar = filasAfectadasAntes
+    .map((fila) => fila.id)
+    .filter((id) => !idsExistentesUsados.has(id));
+  if (idsExistentesEliminar.length > 0) {
+    await tx.delete(ventasDiariasTable)
+      .where(inArray(ventasDiariasTable.id, idsExistentesEliminar));
+  }
+
+  const nuevasPorDia = new Map<string, number[]>();
+  if (ventasGeneradas.length > 0) {
+    const filasGeneradas = await tx.select({
+      id: ventasDiariasTable.id,
+      fecha: ventasDiariasTable.fecha,
+    }).from(ventasDiariasTable).where(
+      inArray(ventasDiariasTable.id, ventasGeneradas.map((venta) => venta.id)),
+    );
+    const fechasPorId = new Map(
+      filasGeneradas.map((fila) => [fila.id, String(fila.fecha).slice(0, 10)]),
+    );
+    for (const venta of ventasGeneradas) {
+      const fecha = fechasPorId.get(venta.id);
+      if (!fecha) continue;
+      const ids = nuevasPorDia.get(fecha) ?? [];
+      ids.push(venta.id);
+      nuevasPorDia.set(fecha, ids);
+    }
+  }
+
+  for (const [fecha, ordenOriginal] of ordenOriginalPorDia) {
+    const idsAfectados = new Set(
+      filasAfectadasAntes
+        .filter((fila) => String(fila.fecha).slice(0, 10) === fecha)
+        .map((fila) => fila.id),
+    );
+    const idsAnclaInsercion = new Set(
+      filasAnclaAntes
+        .filter((fila) => String(fila.fecha).slice(0, 10) === fecha)
+        .map((fila) => fila.id),
+    );
+    const ordenRestaurado = reconciliarVentasEnOrden(
+      ordenOriginal,
+      idsAfectados,
+      nuevasPorDia.get(fecha) ?? [],
+      idsAnclaInsercion,
+    );
+    for (const [indice, ventaId] of ordenRestaurado.entries()) {
+      await tx.update(ventasDiariasTable)
+        .set({ orden: indice + 1 })
+        .where(eq(ventasDiariasTable.id, ventaId));
     }
   }
   return ventasGeneradas;

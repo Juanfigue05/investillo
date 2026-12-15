@@ -8,6 +8,7 @@ import { cargarIdsRecientes, guardarIdReciente } from "@/lib/recent-options";
 interface Trabajador {
   id: number;
   nombre: string;
+  activo?: boolean;
 }
 
 export interface DistribucionItem {
@@ -24,6 +25,7 @@ interface Props {
   onChangeSeleccionados: (ids: number[]) => void;
   onChangeFijados: (fijados: Record<number, number>) => void;
   searchable?: boolean;
+  disabled?: boolean;
   recentlyUsedIds?: number[];
   recentKey?: string;
 }
@@ -53,6 +55,7 @@ export function ManoObraSelector({
   onChangeSeleccionados,
   onChangeFijados,
   searchable = false,
+  disabled = false,
   recentlyUsedIds = [],
   recentKey,
 }: Props) {
@@ -67,12 +70,23 @@ export function ManoObraSelector({
   const idsRecientesActivos = recentlyUsedIds.length > 0
     ? recentlyUsedIds
     : idsRecientesGuardados;
+  const trabajadoresDisponibles = useMemo(
+    () => trabajadores.filter(
+      (trabajador) =>
+        trabajador.activo !== false ||
+        seleccionados.includes(trabajador.id),
+    ),
+    [trabajadores, seleccionados],
+  );
   const trabajadoresFiltrados = useMemo(
     () => filtrarTrabajadoresPorNombre(
-      ordenarPorUsoReciente(trabajadores, idsRecientesActivos),
+      ordenarPorUsoReciente(
+        trabajadoresDisponibles,
+        idsRecientesActivos,
+      ),
       busqueda,
     ),
-    [trabajadores, idsRecientesActivos, busqueda],
+    [trabajadoresDisponibles, idsRecientesActivos, busqueda],
   );
 
   useEffect(() => {
@@ -121,6 +135,10 @@ export function ManoObraSelector({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (disabled) setIsOpen(false);
+  }, [disabled]);
+
   const distribucion = useMemo(() => calcularDistribucion(total, seleccionados, fijados), [total, seleccionados, fijados]);
   const totalRedondeado = Math.round(total) || 0;
   const sumaFijados = seleccionados
@@ -164,7 +182,8 @@ export function ManoObraSelector({
         ref={triggerRef}
         type="button"
         onClick={abrir}
-        className="w-full text-left px-2 py-1.5 rounded-lg border border-yellow-500/50 bg-yellow-500/10 text-xs font-medium text-yellow-400 hover:bg-yellow-500/20 transition-all"
+        disabled={disabled}
+        className="w-full text-left px-2 py-1.5 rounded-lg border border-yellow-500/50 bg-yellow-500/10 text-xs font-medium text-yellow-400 hover:bg-yellow-500/20 transition-all disabled:cursor-not-allowed disabled:opacity-60"
       >
         {seleccionados.length > 0 ? `${seleccionados.length} trabajador${seleccionados.length === 1 ? "" : "es"}` : "Seleccionar trabajadores"}
       </button>
@@ -188,6 +207,7 @@ export function ManoObraSelector({
                 type="search"
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
+                disabled={disabled}
                 placeholder="Buscar trabajador..."
                 aria-label="Buscar trabajador"
                 className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-sm"
@@ -199,25 +219,29 @@ export function ManoObraSelector({
           )}
 
           <div className="max-h-64 overflow-y-auto p-2 space-y-1">
-            {trabajadores.length === 0 && (
+            {trabajadoresDisponibles.length === 0 && (
               <p className="text-xs text-muted-foreground px-2 py-3 text-center">
-                No hay trabajadores registrados todavía.
+                No hay trabajadores activos disponibles.
               </p>
             )}
-            {trabajadores.length > 0 && trabajadoresFiltrados.length === 0 && (
+            {trabajadoresDisponibles.length > 0 && trabajadoresFiltrados.length === 0 && (
               <p className="text-xs text-muted-foreground px-2 py-3 text-center">
                 No hay trabajadores que coincidan con la búsqueda.
               </p>
             )}
             {trabajadoresFiltrados.map((t) => {
               const seleccionado = seleccionados.includes(t.id);
+              const inactivo = t.activo === false;
               const item = distribucion.find((d) => d.trabajadorId === t.id);
               const fijado = fijados[t.id] !== undefined;
 
               return (
                 <div key={t.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${seleccionado ? "bg-yellow-500/10" : "hover:bg-muted"}`}>
-                  <input type="checkbox" checked={seleccionado} onChange={() => toggleTrabajador(t.id)} className="accent-yellow-500" />
-                  <span className="flex-1 text-sm text-foreground truncate">{t.nombre}</span>
+                  <input type="checkbox" checked={seleccionado} onChange={() => toggleTrabajador(t.id)} disabled={disabled || inactivo} className="accent-yellow-500" />
+                  <span className="flex-1 truncate text-sm text-foreground">
+                    {t.nombre}
+                    {inactivo && <span className="ml-1 text-[10px] text-muted-foreground">Inactivo · histórico</span>}
+                  </span>
                   {seleccionado && (
                     <>
                       <input
@@ -226,10 +250,11 @@ export function ManoObraSelector({
                         placeholder={String(item?.valor ?? 0)}
                         value={fijado ? String(Math.round(fijados[t.id])) : ""}
                         onChange={(e) => fijarValor(t.id, e.target.value)}
+                        disabled={disabled || inactivo}
                         className="w-20 bg-background border border-border px-1.5 py-1 rounded-md text-xs text-right focus:ring-1 focus:ring-yellow-500 outline-none"
                       />
                       {fijado ? (
-                        <button type="button" onClick={() => liberar(t.id)} title="Volver a automático" className="text-yellow-500 hover:text-yellow-400">
+                        <button type="button" onClick={() => liberar(t.id)} disabled={disabled || inactivo} title="Volver a automático" className="text-yellow-500 hover:text-yellow-400 disabled:opacity-50">
                           <Lock className="h-3.5 w-3.5" />
                         </button>
                       ) : (

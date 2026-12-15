@@ -11,7 +11,8 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { fechaColombia } from "./fecha";
 import { logger } from "./logger";
-import { asegurarTablaBorradores, seguroPorTrabajador } from "../routes/cierre-diario";
+import { asegurarTablaBorradores } from "../routes/cierre-diario";
+import { seguroPorTrabajador } from "./seguro-trabajadores";
 
 const ZONA_HORARIA = "America/Bogota";
 const INTERVALO_MS = 60_000;

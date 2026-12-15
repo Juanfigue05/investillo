@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { cierreDiarioBorradoresTable, cierreDiarioTable, eventosSincronizacionTable, trabajadoresTable } from "@workspace/db/schema";
 import { eq, desc, sql } from "drizzle-orm";
 import { operacionesSincronizadasTable } from "@workspace/db/schema";
+import { seguroPorTrabajador } from "../lib/seguro-trabajadores";
 
 const router = Router();
 let tablaBorradoresLista: Promise<void> | null = null;
@@ -60,32 +61,6 @@ router.delete("/borrador/:fecha", async (req, res) => {
     res.status(500).json({ error: `No se pudo eliminar el borrador: ${String(error)}` });
   }
 });
-
-interface TrabajadorSnapshotIn {
-  trabajadorId?: number | null;
-  seguro?: string; // miles shorthand, e.g. "30" = 30000
-}
-
-function parseMiles(raw: unknown): number {
-  const s = String(raw ?? "").trim();
-  if (!s) return 0;
-  const n = parseFloat(s.replace(",", "."));
-  return isNaN(n) ? 0 : n * 1000;
-}
-
-/** Suma el seguro (en pesos) por trabajadorId dentro de un snapshot del día */
-export function seguroPorTrabajador(datosCrudos: unknown): Map<number, number> {
-  const mapa = new Map<number, number>();
-  // Formato nuevo: { trabajadores: [...], gruposTrabajo: [...] }. Formato viejo: array directo.
-  const datos = Array.isArray(datosCrudos) ? datosCrudos : (datosCrudos as any)?.trabajadores;
-  if (!Array.isArray(datos)) return mapa;
-  for (const item of datos as TrabajadorSnapshotIn[]) {
-    if (!item?.trabajadorId) continue;
-    const valor = parseMiles(item.seguro);
-    mapa.set(item.trabajadorId, (mapa.get(item.trabajadorId) || 0) + valor);
-  }
-  return mapa;
-}
 
 router.get("/", async (_req, res) => {
   try {

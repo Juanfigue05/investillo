@@ -720,6 +720,7 @@ describe("referencias de respuesta en filas secundarias", () => {
     const fecha = "2026-10-30";
     let creditoId: number | undefined;
     let trabajadorId: number | undefined;
+    let ventaManualId: number | undefined;
     try {
       const [trabajador] = await db.insert(trabajadoresTable).values({
         nombre: `Trabajador sync ${operationCredito}`,
@@ -733,7 +734,7 @@ describe("referencias de respuesta en filas secundarias", () => {
           concepto: `SYNC-CREDITO-${operationCredito}`,
           fechaFactura: fecha,
           nombreCliente: "Cliente sync",
-          valorCredito: 100,
+          valorCredito: 200,
           valorAbonado: 25,
           abonoInicialFecha: fecha,
           manoObra: {
@@ -746,6 +747,12 @@ describe("referencias de respuesta en filas secundarias", () => {
             precioVenta: 100,
             precioCompra: 0,
             valorAbonado: 25,
+          }, {
+            productoNombre: "Producto adicional de prueba",
+            cantidad: 1,
+            precioVenta: 100,
+            precioCompra: 0,
+            valorAbonado: 0,
           }],
         });
 
@@ -780,6 +787,8 @@ describe("referencias de respuesta en filas secundarias", () => {
         });
 
       expect(abono.status).toBe(200);
+      const ventaDelAbono = (abono.body._syncVentasGeneradas as Array<{ id: number }>)[0]?.id ?? 0;
+      expect(ventaDelAbono).toBeGreaterThan(0);
       const referenciasAbono = await referencias(operationAbono);
       expect(referenciasAbono).toHaveLength(1);
       expect(referenciasAbono?.[0]).toMatchObject({
@@ -789,6 +798,18 @@ describe("referencias de respuesta en filas secundarias", () => {
       expect(abono.body._syncVentasGeneradas[0].id).toBe(
         Number(referenciasAbono?.[0]?.valorLocal),
       );
+      const [ventaManual] = await db.insert(ventasDiariasTable).values({
+        fecha,
+        referencia: `VENTA-MANUAL-${operationCredito}`,
+        tipoLinea: "credito",
+        productoNombre: "Registro manual posterior",
+        cantidad: "1",
+        precioVentaUnidad: "10",
+        precioVentaTotal: "10",
+        origen: "venta_normal",
+        afectaInventario: false,
+      }).returning({ id: ventasDiariasTable.id });
+      ventaManualId = ventaManual.id;
 
       const linea = abono.body.lineas[0] as {
         id: number;
@@ -798,26 +819,30 @@ describe("referencias de respuesta en filas secundarias", () => {
         precioCompra: number;
         valorAbonado: number;
       };
+      const lineaNueva = abono.body.lineas[1] as typeof linea;
       const creditoEditado = await request(app)
         .put(`/api/creditos/${creditoId}`)
         .set("X-Operation-Id", operationActualizarCredito)
         .send({
-          valorCredito: 100,
+          valorCredito: 200,
           valorAbonado: linea.valorAbonado,
-          lineas: [{
-            id: linea.id,
-            productoNombre: linea.productoNombre,
-            cantidad: linea.cantidad,
-            precioVenta: linea.precioVenta,
-            precioCompra: linea.precioCompra,
-            valorAbonado: linea.valorAbonado,
-          }],
+          lineas: [linea, lineaNueva].map((lineaEditada) => ({
+            id: lineaEditada.id,
+            productoNombre: lineaEditada.productoNombre,
+            cantidad: lineaEditada.cantidad,
+            precioVenta: lineaEditada.precioVenta,
+            precioCompra: lineaEditada.precioCompra,
+            valorAbonado: lineaEditada.valorAbonado,
+          })),
         });
 
       expect(creditoEditado.status).toBe(200);
       const ventasReconstruidas = creditoEditado.body
         ._syncVentasGeneradas as Array<{ id: number }>;
       expect(ventasReconstruidas.length).toBeGreaterThan(0);
+      expect(ventasReconstruidas.map((venta) => venta.id)).toEqual(
+        expect.arrayContaining([ventaInicial, ventaDelAbono]),
+      );
       expect(await referencias(operationActualizarCredito)).toEqual(
         ventasReconstruidas.map((venta, index) => ({
           campo: `_syncVentasGeneradas.${index}.id`,
@@ -832,7 +857,10 @@ describe("referencias de respuesta en filas secundarias", () => {
         .set("X-Operation-Id", operationActualizarAbono)
         .send({
           valor: 30,
-          lineas: [{ lineaId: linea.id, valor: 30 }],
+          lineas: [
+            { lineaId: linea.id, valor: 15 },
+            { lineaId: lineaNueva.id, valor: 15 },
+          ],
           fechaAbono: fecha,
           fechaVentaDiaria: fecha,
         });
@@ -841,6 +869,26 @@ describe("referencias de respuesta en filas secundarias", () => {
       const ventasTrasAbonoEditado = abonoEditado.body
         ._syncVentasGeneradas as Array<{ id: number }>;
       expect(ventasTrasAbonoEditado.length).toBeGreaterThan(0);
+      expect(ventasTrasAbonoEditado.map((venta) => venta.id)).toEqual(
+        expect.arrayContaining([ventaInicial, ventaDelAbono]),
+      );
+      const ventaNuevaId = ventasTrasAbonoEditado.find(
+        (venta) => venta.id !== ventaInicial && venta.id !== ventaDelAbono,
+      )?.id;
+      if (ventaNuevaId === undefined || ventaManualId === undefined) {
+        throw new Error("No se crearon las filas de venta esperadas");
+      }
+      const ventasOrdenadas = await db.select({
+        id: ventasDiariasTable.id,
+        orden: ventasDiariasTable.orden,
+      }).from(ventasDiariasTable).where(inArray(ventasDiariasTable.id, [
+        ventaInicial,
+        ventaDelAbono,
+        ventaNuevaId,
+        ventaManualId,
+      ]));
+      expect(ventasOrdenadas.sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0)).map((venta) => venta.id))
+        .toEqual([ventaInicial, ventaDelAbono, ventaNuevaId, ventaManualId]);
       expect(await referencias(operationActualizarAbono)).toEqual(
         ventasTrasAbonoEditado.map((venta, index) => ({
           campo: `_syncVentasGeneradas.${index}.id`,
@@ -849,6 +897,11 @@ describe("referencias de respuesta en filas secundarias", () => {
         })),
       );
     } finally {
+      if (ventaManualId !== undefined) {
+        await db.delete(ventasDiariasTable).where(
+          eq(ventasDiariasTable.id, ventaManualId),
+        );
+      }
       if (creditoId !== undefined) {
         await request(app).delete(`/api/creditos/${creditoId}`);
         await db.delete(ventasDiariasTable).where(
@@ -861,6 +914,99 @@ describe("referencias de respuesta en filas secundarias", () => {
       if (trabajadorId !== undefined) {
         await db.delete(trabajadoresTable).where(
           eq(trabajadoresTable.id, trabajadorId),
+        );
+      }
+    }
+  });
+
+  it("al reconstruir abonos respeta la opción de excluir filas de IVA y conserva las demás filas", async () => {
+    const operationCredito = operationId();
+    const operationAbono = operationId();
+    const operationActualizarAbono = operationId();
+    const fecha = "2026-10-30";
+    let creditoId: number | undefined;
+    try {
+      const creado = await request(app)
+        .post("/api/creditos")
+        .set("X-Operation-Id", operationCredito)
+        .send({
+          tipo: "credito",
+          concepto: `SYNC-IVA-${operationCredito}`,
+          fechaFactura: fecha,
+          nombreCliente: "Cliente IVA",
+          valorCredito: 219,
+          valorAbonado: 0,
+          lineas: [
+            { productoNombre: "Producto antes de IVA", cantidad: 1, precioVenta: 100, precioCompra: 0 },
+            { productoNombre: "IVA (19%)", cantidad: 1, precioVenta: 19, precioCompra: 0 },
+            { productoNombre: "Producto después de IVA", cantidad: 1, precioVenta: 100, precioCompra: 0 },
+          ],
+        });
+      expect(creado.status).toBe(201);
+      creditoId = creado.body.id as number;
+
+      const lineas = creado.body.lineas as Array<{ id: number; productoNombre: string }>;
+      const abono = await request(app)
+        .post(`/api/creditos/${creditoId}/abono`)
+        .set("X-Operation-Id", operationAbono)
+        .send({
+          valor: 39,
+          lineas: [
+            { lineaId: lineas[0]!.id, valor: 10 },
+            { lineaId: lineas[1]!.id, valor: 19 },
+            { lineaId: lineas[2]!.id, valor: 10 },
+          ],
+          fechaAbono: fecha,
+          fechaVentaDiaria: fecha,
+          registrarIvaVentasDiarias: true,
+        });
+      expect(abono.status).toBe(200);
+      const filasIniciales = await db.select({
+        id: ventasDiariasTable.id,
+        productoNombre: ventasDiariasTable.productoNombre,
+      }).from(ventasDiariasTable)
+        .where(eq(ventasDiariasTable.creditoAbonoId, abono.body._syncNuevoAbonoId));
+      const filaIva = filasIniciales.find((fila) => fila.productoNombre === "IVA pagado: Cliente IVA");
+      const filasProductos = filasIniciales.filter((fila) => fila !== filaIva);
+      expect(filaIva).toBeDefined();
+      expect(filasProductos).toHaveLength(2);
+
+      const editarAbono = await request(app)
+        .put(`/api/creditos/${creditoId}/abono/${abono.body._syncNuevoAbonoId}`)
+        .set("X-Operation-Id", operationActualizarAbono)
+        .send({
+          valor: 39,
+          lineas: [
+            { lineaId: lineas[0]!.id, valor: 10 },
+            { lineaId: lineas[1]!.id, valor: 19 },
+            { lineaId: lineas[2]!.id, valor: 10 },
+          ],
+          fechaAbono: fecha,
+          fechaVentaDiaria: fecha,
+          registrarIvaVentasDiarias: false,
+        });
+      expect(editarAbono.status).toBe(200);
+      const filasReconstruidas = await db.select({
+        id: ventasDiariasTable.id,
+        productoNombre: ventasDiariasTable.productoNombre,
+      }).from(ventasDiariasTable)
+        .where(eq(ventasDiariasTable.creditoAbonoId, abono.body._syncNuevoAbonoId));
+
+      expect(filasReconstruidas).toHaveLength(2);
+      expect(filasReconstruidas.map((fila) => fila.id)).toEqual(
+        expect.arrayContaining(filasProductos.map((fila) => fila.id)),
+      );
+      expect(filasReconstruidas.some((fila) => fila.productoNombre?.startsWith("IVA pagado:"))).toBe(false);
+    } finally {
+      if (creditoId !== undefined) {
+        await request(app)
+          .delete(`/api/creditos/${creditoId}`)
+          .set("X-Operation-Id", operationId());
+        await db.delete(ventasDiariasTable).where(
+          eq(ventasDiariasTable.referencia, `SYNC-IVA-${operationCredito}`),
+        );
+        await db.delete(abonosCreditosTable).where(
+          eq(abonosCreditosTable.creditoId, creditoId),
         );
       }
     }

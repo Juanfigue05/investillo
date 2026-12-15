@@ -148,8 +148,11 @@ export default function Clientes() {
   } | null>(null);
   const [busqueda, setBusqueda] = useState("");
   const [ordenNombre, setOrdenNombre] = useState<
-    "az" | "za" | "saldo_desc" | "saldo_asc"
+    "az" | "za" | "saldo_desc" | "saldo_asc" | "deuda_reciente" | "deuda_antigua"
   >("az");
+  const [filtroSaldo, setFiltroSaldo] = useState<
+    "todos" | "con_saldo" | "sin_saldo"
+  >("todos");
   const [soloSinTelefono, setSoloSinTelefono] = useState(false);
   const [soloConDosTelefonos, setSoloConDosTelefonos] = useState(false);
   const [clienteCuenta, setClienteCuenta] = useState<Cliente | null>(null);
@@ -386,6 +389,27 @@ export default function Clientes() {
     saldoPendientePorCliente.values(),
   ).reduce((total, saldo) => total + saldo, 0);
 
+  const fechasPendientesPorCliente = useMemo(() => {
+    const fechas = new Map<number, { reciente: string; antigua: string }>();
+    for (const cliente of clientes ?? []) {
+      const fechasCliente = obtenerCreditosCliente(
+        cliente,
+        creditos ?? [],
+        clientes ?? [],
+      )
+        .filter((credito) => credito.valorRestante > 0.01)
+        .map((credito) => String(credito.fechaFactura).slice(0, 10))
+        .sort();
+      if (fechasCliente.length > 0) {
+        fechas.set(cliente.id, {
+          antigua: fechasCliente[0],
+          reciente: fechasCliente[fechasCliente.length - 1],
+        });
+      }
+    }
+    return fechas;
+  }, [clientes, creditos]);
+
   // ── Filtering ────────────────────────────────────────────────────
   const q = busqueda.toLowerCase();
   const filtered = useMemo(() => {
@@ -407,10 +431,29 @@ export default function Clientes() {
             (v.descripcion ?? "").toLowerCase().includes(q),
         );
 
-      return coincideBusqueda && (!soloSinTelefono || !tieneTelefono);
+      const saldo = saldoPendientePorCliente.get(c.id) ?? 0;
+      const coincideSaldo =
+        filtroSaldo === "todos" ||
+        (filtroSaldo === "con_saldo" && saldo > 0.01) ||
+        (filtroSaldo === "sin_saldo" && saldo <= 0.01);
+      return coincideBusqueda && coincideSaldo && (!soloSinTelefono || !tieneTelefono);
     }).filter((c) => !soloConDosTelefonos || Boolean(c.telefono?.trim() && (c as any).telefono2?.trim()));
 
     return resultados.sort((a, b) => {
+      if (ordenNombre === "deuda_reciente" || ordenNombre === "deuda_antigua") {
+        const fechasA = fechasPendientesPorCliente.get(a.id);
+        const fechasB = fechasPendientesPorCliente.get(b.id);
+        const fechaA = fechasA?.[ordenNombre === "deuda_reciente" ? "reciente" : "antigua"];
+        const fechaB = fechasB?.[ordenNombre === "deuda_reciente" ? "reciente" : "antigua"];
+        if (fechaA || fechaB) {
+          if (!fechaA) return 1;
+          if (!fechaB) return -1;
+          const comparacionFecha = fechaA.localeCompare(fechaB);
+          if (comparacionFecha !== 0) {
+            return ordenNombre === "deuda_reciente" ? -comparacionFecha : comparacionFecha;
+          }
+        }
+      }
       if (ordenNombre === "saldo_desc" || ordenNombre === "saldo_asc") {
         const comparacion =
           (saldoPendientePorCliente.get(a.id) ?? 0) -
@@ -430,15 +473,20 @@ export default function Clientes() {
     ordenNombre,
     soloSinTelefono,
     soloConDosTelefonos,
+    filtroSaldo,
     saldoPendientePorCliente,
+    fechasPendientesPorCliente,
   ]);
 
   const creditosCuenta = clienteCuenta
     ? obtenerCreditosCliente(clienteCuenta, creditos ?? [], clientes ?? [])
     : [];
-  const creditosPendientesCuenta = creditosCuenta.filter(
-    (credito) => credito.valorRestante > 0.01,
-  );
+  const creditosPendientesCuenta = creditosCuenta
+    .filter((credito) => credito.valorRestante > 0.01)
+    .sort((a, b) =>
+      String(b.fechaFactura).slice(0, 10).localeCompare(String(a.fechaFactura).slice(0, 10)) ||
+      b.id - a.id,
+    );
   const creditoAbonoSeleccionado =
     creditosPendientesCuenta.find((credito) => credito.id === pagoCreditoId) ??
     creditosPendientesCuenta[0];
@@ -446,6 +494,7 @@ export default function Clientes() {
     .flatMap((credito) => [
       {
         id: `credito-${credito.id}`,
+        ordenId: credito.id,
         fecha: String(credito.fechaFactura).slice(0, 10),
         tipo: "credito" as const,
         descripcion:
@@ -454,13 +503,19 @@ export default function Clientes() {
       },
       ...credito.abonos.map((abono) => ({
         id: `abono-${abono.id}`,
+        ordenId: abono.id,
         fecha: String(abono.fecha).slice(0, 10),
         tipo: "abono" as const,
         descripcion: abono.notas || `Abono al crédito #${credito.id}`,
         valor: abono.valorTotal,
       })),
     ])
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+    .sort((a, b) =>
+      b.fecha.localeCompare(a.fecha) ||
+      (a.tipo === b.tipo
+        ? b.ordenId - a.ordenId
+        : a.tipo === "abono" ? -1 : 1),
+    );
 
   const abrirEstadoCuenta = (cliente: Cliente) => {
     const creditosCliente = obtenerCreditosCliente(
@@ -903,7 +958,9 @@ export default function Clientes() {
                       | "az"
                       | "za"
                       | "saldo_desc"
-                      | "saldo_asc",
+                      | "saldo_asc"
+                      | "deuda_reciente"
+                      | "deuda_antigua",
                   )
                 }
                 className="bg-card border border-border rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary"
@@ -912,6 +969,24 @@ export default function Clientes() {
                 <option value="za">Nombre Z-A</option>
                 <option value="saldo_desc">Mayor saldo pendiente</option>
                 <option value="saldo_asc">Menor saldo pendiente</option>
+                <option value="deuda_reciente">Deuda más reciente</option>
+                <option value="deuda_antigua">Deuda más antigua</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-muted-foreground">
+              <span>Saldo pendiente:</span>
+              <select
+                value={filtroSaldo}
+                onChange={(e) =>
+                  setFiltroSaldo(e.target.value as typeof filtroSaldo)
+                }
+                disabled={isLoadingCreditos || errorAlCargarCreditos}
+                className="bg-card border border-border rounded-xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+              >
+                <option value="todos">Todos los clientes</option>
+                <option value="con_saldo">Con saldo</option>
+                <option value="sin_saldo">Sin saldo</option>
               </select>
             </label>
 
@@ -1448,7 +1523,7 @@ export default function Clientes() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="estado-cuenta-titulo"
-              className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
+              className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
             >
               <header className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border bg-card px-5 py-4 sm:px-6">
                 <div className="min-w-0">
@@ -1632,11 +1707,11 @@ export default function Clientes() {
                     Historial de la cuenta
                   </h3>
                   {movimientosCuenta.length > 0 ? (
-                    <div className="overflow-hidden rounded-xl border border-border">
+                    <div className="space-y-2">
                       {movimientosCuenta.map((movimiento) => (
                         <div
                           key={movimiento.id}
-                          className="flex items-center gap-3 border-b border-border p-3 last:border-b-0"
+                          className="flex items-center gap-3 rounded-xl border border-border bg-background/40 p-3"
                         >
                           <span
                             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${

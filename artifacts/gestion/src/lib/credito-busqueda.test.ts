@@ -25,11 +25,44 @@ describe("búsqueda de créditos", () => {
 
   it("advierte duplicados por referencia y cliente, respetando ediciones", () => {
     const registros = [
-      { id: 3, concepto: "FAC-12", nombreCliente: "Taller Éxito" },
-      { id: 4, concepto: "FAC-12", nombreCliente: "Otro cliente" },
+      { id: 3, concepto: "FAC-12", nombreCliente: "Taller Éxito", valorCredito: 341530 },
+      { id: 4, concepto: "FAC-12", nombreCliente: "Otro cliente", valorCredito: 341530 },
     ];
 
-    expect(buscarCreditoDuplicadoPorReferencia(registros, "fac-12", "taller exito")?.id).toBe(3);
-    expect(buscarCreditoDuplicadoPorReferencia(registros, "FAC-12", "Taller Éxito", 3)).toBeUndefined();
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "fac-12", "taller exito", 341530)?.credito.id).toBe(3);
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "FAC-12", "Taller Éxito", 341530, 3)).toBeUndefined();
+  });
+
+  it("encuentra referencias similares solo cuando coinciden cliente y valor", () => {
+    const registros = [
+      { id: 8, concepto: "FACTURA 2731", nombreCliente: "ELIECER ZAPATA", valorCredito: 341530 },
+    ];
+
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "FACTURA2732", "ELICER ZAPATA", 341530))
+      .toMatchObject({ credito: { id: 8 }, tipo: "aproximada" });
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "FACTURA2732", "ELICER ZAPATA", 341500)).toBeUndefined();
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "FACTURA2835", "ELICER ZAPATA", 341530)).toBeUndefined();
+    expect(buscarCreditoDuplicadoPorReferencia(registros, "FACTURA2732", "ELICER ZAPATA", 341530, 8)).toBeUndefined();
+  });
+
+  it("detecta la misma referencia normalizada aunque el total haya cambiado", () => {
+    const registros = [
+      { id: 11, concepto: "FAC-2026-52", nombreCliente: "Taller Éxito", valorCredito: 341530 },
+    ];
+
+    expect(
+      buscarCreditoDuplicadoPorReferencia(registros, "FAC202652", "Taller Éxito", 300000),
+    ).toMatchObject({ credito: { id: 11 }, tipo: "exacta" });
+  });
+
+  it("no compara créditos con registros del módulo Nos Debe", () => {
+    const registros = [
+      { id: 8, tipo: "nosdebe", concepto: "FAC-12", nombreCliente: "Taller Éxito", valorCredito: 341530 },
+      { id: 9, tipo: "credito", concepto: "FAC-12", nombreCliente: "Taller Éxito", valorCredito: 341530 },
+    ];
+
+    expect(
+      buscarCreditoDuplicadoPorReferencia(registros, "FAC-12", "Taller Éxito", 341530, undefined, "credito"),
+    ).toMatchObject({ credito: { id: 9 }, tipo: "exacta" });
   });
 });

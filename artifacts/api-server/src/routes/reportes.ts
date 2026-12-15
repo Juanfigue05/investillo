@@ -3,6 +3,7 @@ import { db, pool } from "@workspace/db";
 import { cierreDiarioTable, eventosSincronizacionTable, operacionesSincronizadasTable, trabajadoresTable, ventasDiariasTable } from "@workspace/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { fechaColombia } from "../lib/fecha";
+import { seguroPorTrabajador } from "../lib/seguro-trabajadores";
 
 const router: IRouter = Router();
 
@@ -11,6 +12,20 @@ const FORMAS_PAGO = ["efectivo", "cuenta_ernesto", "cuenta_olga", "cuenta_juan"]
 function parseReportNumber(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function registrosTrabajadoresCierre(datos: unknown): Record<string, unknown>[] {
+  const registros = Array.isArray(datos)
+    ? datos
+    : typeof datos === "object" && datos !== null && "trabajadores" in datos
+      ? datos.trabajadores
+      : [];
+  return Array.isArray(registros)
+    ? registros.filter(
+        (registro): registro is Record<string, unknown> =>
+          typeof registro === "object" && registro !== null && !Array.isArray(registro),
+      )
+    : [];
 }
 
 router.get("/formas-pago", async (_req, res) => {
@@ -72,18 +87,27 @@ router.get("/nomina", async (req, res) => {
   const ultimoDia = new Date(anio, m, 0).getDate();
   const hasta = `${mes}-${String(ultimoDia).padStart(2, "0")}`;
 
-  const seleccionados = await db.select({
+  const todosLosTrabajadores = await db.select({
     id: trabajadoresTable.id,
     nombre: trabajadoresTable.nombre,
+    activo: trabajadoresTable.activo,
     incluyeNomina: trabajadoresTable.incluyeNomina,
     aplicaDescuento30: trabajadoresTable.aplicaDescuento30,
     aplicaSeguro: trabajadoresTable.aplicaSeguro,
-  })
-    .from(trabajadoresTable)
-    .where(eq(trabajadoresTable.activo, true));
+  }).from(trabajadoresTable);
   const cierres = await db.select({ id: cierreDiarioTable.id, fecha: cierreDiarioTable.fecha, datos: cierreDiarioTable.datos })
     .from(cierreDiarioTable)
     .where(sql`${cierreDiarioTable.fecha} >= ${desde} AND ${cierreDiarioTable.fecha} <= ${hasta}`);
+  const trabajadoresConHistorial = new Set<number>();
+  for (const cierre of cierres) {
+    for (const registro of registrosTrabajadoresCierre(cierre.datos)) {
+      const id = Number(registro.trabajadorId);
+      if (Number.isSafeInteger(id) && id > 0) trabajadoresConHistorial.add(id);
+    }
+  }
+  const seleccionados = todosLosTrabajadores.filter(
+    (trabajador) => trabajador.activo || trabajadoresConHistorial.has(trabajador.id),
+  );
 
   const porTrabajador = new Map<number, {
     trabajadorId: number;
@@ -104,16 +128,16 @@ router.get("/nomina", async (req, res) => {
     });
   }
   for (const cierre of cierres) {
-    const datos = Array.isArray(cierre.datos) ? cierre.datos : (cierre.datos as any)?.trabajadores;
-    if (!Array.isArray(datos)) continue;
-    for (const registro of datos) {
-      const trabajadorId = Number(registro?.trabajadorId);
+    for (const registro of registrosTrabajadoresCierre(cierre.datos)) {
+      const trabajadorId = Number(registro.trabajadorId);
       const trabajador = porTrabajador.get(trabajadorId);
       if (!trabajador) continue;
-      const calc = registro.calc || {};
+      const calc = typeof registro.calc === "object" && registro.calc !== null
+        ? registro.calc as Record<string, unknown>
+        : {};
       const valor = Number(calc.mo || 0);
-      const descuentoOtros = trabajador.aplicaDescuento30 ? Number(calc.descuento || 0) : 0;
-      const seguro = trabajador.aplicaSeguro ? Number(calc.seguro || 0) : 0;
+      const descuentoOtros = Number(calc.descuento || 0);
+      const seguro = seguroPorTrabajador([registro]).get(trabajadorId) ?? 0;
       trabajador.dias.set(cierre.fecha, {
         cierreId: cierre.id,
         valor, descuentoOtros, seguro,
@@ -196,7 +220,8 @@ router.patch("/nomina/dia", async (req, res) => {
   if (!Array.isArray(datos)) { res.status(400).json({ error: "Formato del cierre no reconocido" }); return; }
   const registro = datos.find((item: any) => Number(item?.trabajadorId) === Number(trabajadorId));
   if (!registro) { res.status(404).json({ error: "Trabajador no encontrado en ese cierre" }); return; }
-  const seguroAnterior = parseReportNumber(registro.calc?.seguro);
+  const seguroAnterior =
+    seguroPorTrabajador([registro]).get(Number(trabajadorId)) ?? 0;
   const nuevoValor = parseReportNumber(valor);
   const nuevoDescuento = parseReportNumber(descuentoOtros);
   const nuevoSeguro = parseReportNumber(seguro);

@@ -137,6 +137,8 @@ interface ServicioCreditoState {
   fijados: Record<number, number>;
   marca: string;
   valorAbonado?: number;
+  pagoCompletoAlEditar?: boolean;
+  valorOriginal?: string;
 }
 
 function nuevoServicio(tipo = MO_NOMBRE): ServicioCreditoState {
@@ -153,6 +155,9 @@ interface LineaInput {
   precioVenta: string;
   precioCompra: string;
   valorAbonado?: number;
+  cantidadOriginal?: number;
+  precioVentaOriginal?: number;
+  pagoCompletoAlEditar?: boolean;
   stockActual?: number | null;
   stockMinimo?: number | null;
 }
@@ -339,14 +344,10 @@ export default function Creditos() {
       sum + (parseFloat(l.cantidad) || 0) * parseNumberCO(l.precioVenta),
     0,
   );
-  const editingCredit = editingId
-    ? (creditos as any[])?.find((c: any) => c.id === editingId)
-    : null;
   const totalAbonados =
-    editingCredit?.abonos?.reduce(
-      (s: number, a: any) => s + (a.valorAbonado || 0),
-      0,
-    ) ?? 0;
+    lineas.reduce((total, linea) => total + (linea.valorAbonado ?? 0), 0) +
+    servicios.reduce((total, servicio) => total + (servicio.valorAbonado ?? 0), 0) +
+    (ivaLinea.valorAbonado ?? 0);
   const showSaldoPorLinea = editingId !== null && totalAbonados > 0;
   const handleClienteSelect = (nombre: string) => {
     const cliente = clientes?.find((c) => c.nombre === nombre);
@@ -462,6 +463,12 @@ export default function Creditos() {
         fijados: Object.fromEntries((servicio.trabajadores || []).map((trabajador: any) => [trabajador.id, trabajador.valor])),
         marca: linea?.productoMarca || "",
         valorAbonado: linea?.valorAbonado,
+        valorOriginal: linea ? String(linea.precioVenta) : undefined,
+        pagoCompletoAlEditar: Boolean(
+          linea &&
+          linea.valorAbonado > 0 &&
+          linea.valorAbonado >= linea.cantidad * linea.precioVenta - 0.01,
+        ),
       };
     }));
     setAplicaIva(!!ivaLine);
@@ -480,6 +487,9 @@ export default function Creditos() {
             precioVenta: String(l.precioVenta),
             precioCompra: String(l.precioCompra || 0),
             valorAbonado: l.valorAbonado,
+            cantidadOriginal: l.cantidad,
+            precioVentaOriginal: l.precioVenta,
+            pagoCompletoAlEditar: l.valorAbonado > 0 && l.valorAbonado >= l.cantidad * l.precioVenta - 0.01,
           }))
         : [
             {
@@ -508,6 +518,35 @@ export default function Creditos() {
     if (!editingId && abonoInicialIngresado > totalFinal + 0.000001)
       errors.push(`El abono inicial no puede superar el valor del crédito (${formatCurrency(totalFinal)})`);
     if (baseTotal <= 0) errors.push("Agrega al menos un producto con precio");
+    for (const linea of lineas) {
+      const totalLinea = (parseFloat(linea.cantidad) || 0) * parseNumberCO(linea.precioVenta);
+      const abonadoLinea = linea.valorAbonado ?? 0;
+      if (abonadoLinea > 0 && totalLinea + 0.01 < abonadoLinea) {
+        errors.push(`${linea.productoNombre}: el total no puede quedar por debajo de lo ya abonado (${formatCurrency(abonadoLinea)}).`);
+      }
+      if (linea.pagoCompletoAlEditar) {
+        if ((parseFloat(linea.cantidad) || 0) !== (linea.cantidadOriginal ?? 0)) {
+          errors.push(`${linea.productoNombre}: no se puede cambiar la cantidad de un producto totalmente pagado.`);
+        }
+        if (parseNumberCO(linea.precioVenta) !== (linea.precioVentaOriginal ?? parseNumberCO(linea.precioVenta))) {
+          errors.push(`${linea.productoNombre}: no se puede cambiar el precio de un producto totalmente pagado.`);
+        }
+      }
+    }
+    for (const servicio of servicios) {
+      const valorServicio = parseNumberCO(servicio.valor);
+      const abonadoServicio = servicio.valorAbonado ?? 0;
+      if (abonadoServicio > 0 && valorServicio + 0.01 < abonadoServicio) {
+        errors.push(`${servicio.tipo}: el valor no puede quedar por debajo de lo ya abonado (${formatCurrency(abonadoServicio)}).`);
+      }
+      if (servicio.pagoCompletoAlEditar && valorServicio + 0.01 < abonadoServicio) {
+        errors.push(`${servicio.tipo}: no se puede reducir el valor de un servicio totalmente pagado.`);
+      }
+      if (servicio.pagoCompletoAlEditar && servicio.valorOriginal !== undefined
+        && Math.round(valorServicio * 100) !== Math.round(parseNumberCO(servicio.valorOriginal) * 100)) {
+        errors.push(`${servicio.tipo}: no se puede cambiar el valor de un servicio totalmente pagado.`);
+      }
+    }
     for (const servicio of servicios) {
       if ((parseFloat(servicio.valor) || 0) > 0 && servicio.trabajadores.length === 0) {
         errors.push(`Selecciona los trabajadores para ${servicio.tipo}`);
@@ -542,16 +581,26 @@ export default function Creditos() {
       (creditos as any[] | undefined) ?? [],
       form.concepto,
       form.nombreCliente,
+      totalFinal,
       editingId,
+      TIPO,
     );
+    if (posibleDuplicado?.tipo === "exacta") {
+      const existente = posibleDuplicado.credito;
+      setFormErrors([
+        `Ya existe el crédito ${existente.concepto} para ${existente.nombreCliente} (${formatCurrency(existente.valorCredito)}). No se puede crear otro con la misma referencia.`,
+      ]);
+      return;
+    }
     const lineasConStockInsuficiente = lineas.filter((linea) =>
       typeof linea.stockActual === "number" &&
       (parseFloat(linea.cantidad) || 0) > linea.stockActual,
     );
     const alertasAntesDeGuardar: string[] = [];
-    if (posibleDuplicado) {
+    if (posibleDuplicado?.tipo === "aproximada") {
+      const existente = posibleDuplicado.credito;
       alertasAntesDeGuardar.push(
-        `Ya existe el crédito ${posibleDuplicado.concepto} para ${posibleDuplicado.nombreCliente} (${formatCurrency(posibleDuplicado.valorCredito)}).`,
+        `Posible duplicado: ${existente.concepto} para ${existente.nombreCliente} (${formatCurrency(existente.valorCredito)}).`,
       );
     }
     if (lineasConStockInsuficiente.length > 0) {
@@ -1430,12 +1479,26 @@ export default function Creditos() {
 
         {/* Form */}
         {showForm && (
-          <div className="bg-card border border-border rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-top-4">
-            <div className="px-6 py-4 border-b border-border bg-muted/50 flex justify-between items-center">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-2 sm:p-5">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="credito-form-titulo"
+              className="max-h-[96vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
+            >
+            <div className="overflow-hidden rounded-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-muted/95 px-5 py-4 backdrop-blur sm:px-6">
               <h3 className="text-lg font-display font-bold">
+                <span id="credito-form-titulo">
                 {editingId ? "Editar" : "Nuevo"} Crédito
+                </span>
               </h3>
-              <button onClick={() => setShowForm(false)}>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                aria-label="Cerrar formulario de crédito"
+                className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
                 <X className="w-5 h-5 text-muted-foreground" />
               </button>
             </div>
@@ -1603,34 +1666,56 @@ export default function Creditos() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {lineas.map((linea) => (
+                      {lineas.map((linea) => {
+                        const cantidadActual = parseFloat(linea.cantidad) || 0;
+                        const precioVentaActual = parseNumberCO(linea.precioVenta);
+                        const totalLineaActual = cantidadActual * precioVentaActual;
+                        const abonadoLinea = linea.valorAbonado ?? 0;
+                        const tieneAbonosLinea = abonadoLinea > 0;
+                        const lineaPagada = tieneAbonosLinea && abonadoLinea >= totalLineaActual - 0.01;
+                        const totalMenorAlAbono = tieneAbonosLinea && totalLineaActual + 0.01 < abonadoLinea;
+                        const etiquetaPago = lineaPagada
+                          ? "Pagado"
+                          : tieneAbonosLinea
+                            ? "Abono parcial"
+                            : "Pendiente";
+                        return (
                         <tr key={linea.id}>
                           <td className="px-3 py-2">
-                            <SearchableSelect
-                              opciones={(productos || []).map(
-                                (p): ProductoOpcion => ({
-                                  id: String(p.id),
-                                  nombre: p.nombre,
-                                  codigo: p.codigo,
-                                  marca: p.marca || undefined,
-                                  tipo: p.tipo || undefined,
-                                  referencia: p.referencia || undefined,
-                                  adicional: p.adicional || undefined,
-                                  precioVenta: p.tieneIva ? p.precioVentaConIva : p.precioVentaSinIva,
-                                  stockActual: p.stockActual,
-                                  stockMinimo: p.stockMinimo,
-                                }),
-                              )}
-                              value={
-                                linea.productoId ? String(linea.productoId) : linea.productoCodigo === SPECIAL_EXTERNO ? SPECIAL_EXTERNO : ""
-                              }
-                              onChange={(id) =>
-                                handleProductoSelect(linea.id, id)
-                              }
-                              placeholder="Buscar producto..."
-                              recentKey="creditos-productos-recientes"
-                            />
-                            {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none" />}
+                            {tieneAbonosLinea ? (
+                              <div className="font-medium text-foreground">{linea.productoNombre}</div>
+                            ) : (
+                              <SearchableSelect
+                                opciones={(productos || []).map(
+                                  (p): ProductoOpcion => ({
+                                    id: String(p.id),
+                                    nombre: p.nombre,
+                                    codigo: p.codigo,
+                                    marca: p.marca || undefined,
+                                    tipo: p.tipo || undefined,
+                                    referencia: p.referencia || undefined,
+                                    adicional: p.adicional || undefined,
+                                    precioVenta: p.tieneIva ? p.precioVentaConIva : p.precioVentaSinIva,
+                                    stockActual: p.stockActual,
+                                    stockMinimo: p.stockMinimo,
+                                  }),
+                                )}
+                                value={
+                                  linea.productoId ? String(linea.productoId) : linea.productoCodigo === SPECIAL_EXTERNO ? SPECIAL_EXTERNO : ""
+                                }
+                                onChange={(id) =>
+                                  handleProductoSelect(linea.id, id)
+                                }
+                                placeholder="Buscar producto..."
+                                recentKey="creditos-productos-recientes"
+                              />
+                            )}
+                            {linea.valorAbonado !== undefined && (
+                              <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ${lineaPagada ? "bg-emerald-500/10 text-emerald-500" : tieneAbonosLinea ? "bg-amber-500/10 text-amber-500" : "bg-muted text-muted-foreground"}`}>
+                                {etiquetaPago}
+                              </span>
+                            )}
+                            {linea.productoCodigo === SPECIAL_EXTERNO && !tieneAbonosLinea && <input type="text" value={linea.productoNombre} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none" />}
                             {linea.stockActual !== null &&
                               linea.stockActual !== undefined &&
                               (linea.stockActual === 0 ? (
@@ -1651,14 +1736,9 @@ export default function Creditos() {
                               min="0"
                               step="0.25"
                               value={linea.cantidad}
-                              onChange={(e) =>
-                                updateLinea(
-                                  linea.id,
-                                  "cantidad",
-                                  e.target.value,
-                                )
-                              }
-                              className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none text-center"
+                              disabled={linea.pagoCompletoAlEditar}
+                              onChange={(e) => updateLinea(linea.id, "cantidad", e.target.value)}
+                              className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none text-center disabled:opacity-60"
                             />
                           </td>
                           <td className="px-3 py-2">
@@ -1667,6 +1747,7 @@ export default function Creditos() {
                               inputMode="decimal"
                               min="0"
                               value={linea.precioCompra}
+                              disabled={tieneAbonosLinea}
                               onChange={(e) =>
                                 updateLinea(
                                   linea.id,
@@ -1674,13 +1755,13 @@ export default function Creditos() {
                                   e.target.value,
                                 )
                               }
-                              className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
+                              className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none disabled:opacity-60"
                               placeholder="P.Compra"
                             />
                           </td>
                           <td className="px-3 py-2">
                             {(() => {
-                              const pv = parseNumberCO(linea.precioVenta);
+                              const pv = precioVentaActual;
                               const pc = parseNumberCO(linea.precioCompra);
                               const isBelow =
                                 linea.precioVenta !== "" &&
@@ -1694,18 +1775,18 @@ export default function Creditos() {
                                     inputMode="decimal"
                                     min="0"
                                     value={linea.precioVenta}
-                                    onChange={(e) =>
-                                      updateLinea(
-                                        linea.id,
-                                        "precioVenta",
-                                        e.target.value,
-                                      )
-                                    }
-                                    className={`w-full px-2 py-1.5 rounded-lg text-xs focus:ring-1 outline-none border ${isBelow ? "border-red-500 focus:ring-red-500 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400" : "bg-background border-border focus:ring-primary"}`}
+                                    disabled={linea.pagoCompletoAlEditar}
+                                    onChange={(e) => updateLinea(linea.id, "precioVenta", e.target.value)}
+                                    className={`w-full px-2 py-1.5 rounded-lg text-xs focus:ring-1 outline-none border disabled:opacity-60 ${isBelow || totalMenorAlAbono ? "border-red-500 focus:ring-red-500 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400" : "bg-background border-border focus:ring-primary"}`}
                                   />
                                   {isBelow && (
                                     <p className="text-red-500 dark:text-red-400 text-[10px] mt-0.5 leading-tight">
                                       ⚠ Menor al costo
+                                    </p>
+                                  )}
+                                  {totalMenorAlAbono && (
+                                    <p className="text-red-500 text-[10px] mt-0.5 leading-tight">
+                                      ⚠ El total no puede ser menor a {formatCurrency(abonadoLinea)} abonados
                                     </p>
                                   )}
                                 </div>
@@ -1714,21 +1795,13 @@ export default function Creditos() {
                           </td>
                           <td className="px-3 py-2 text-xs font-bold text-primary">
                             {formatCurrency(
-                              (parseFloat(linea.cantidad) || 0) *
-                                parseNumberCO(linea.precioVenta),
+                              totalLineaActual,
                             )}
                           </td>
                           {showSaldoPorLinea && (
                             <td className="px-3 py-2 text-xs font-semibold text-amber-500">
                               {(() => {
-                                const lt =
-                                  (parseFloat(linea.cantidad) || 0) *
-                                  parseNumberCO(linea.precioVenta);
-                                const ab =
-                                  totalLineas > 0
-                                    ? (lt / totalLineas) * totalAbonados
-                                    : 0;
-                                return formatCurrency(Math.max(0, lt - ab));
+                                return formatCurrency(Math.max(0, totalLineaActual - abonadoLinea));
                               })()}
                             </td>
                           )}
@@ -1736,14 +1809,16 @@ export default function Creditos() {
                             <button
                               type="button"
                               onClick={() => removeLinea(linea.id)}
-                              disabled={lineas.length === 1}
+                              disabled={lineas.length === 1 || tieneAbonosLinea}
+                              aria-label={tieneAbonosLinea ? "No se puede quitar una línea con pagos" : "Quitar producto"}
                               className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-30"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                     <tfoot className="border-t border-border bg-muted/30">
                       <tr>
@@ -1754,7 +1829,7 @@ export default function Creditos() {
                           Total crédito
                         </td>
                         <td className="px-3 py-2 font-bold text-primary text-xs">
-                          {formatCurrency(totalLineas)}
+                          {formatCurrency(totalFinal)}
                         </td>
                         {showSaldoPorLinea && <td></td>}
                         <td></td>
@@ -1783,7 +1858,7 @@ export default function Creditos() {
                             </td>
                             <td className="px-3 py-2 font-bold text-amber-500 text-xs">
                               {formatCurrency(
-                                Math.max(0, totalLineas - totalAbonados),
+                                Math.max(0, totalFinal - totalAbonados),
                               )}
                             </td>
                             <td></td>
@@ -1831,6 +1906,7 @@ export default function Creditos() {
                       <select
                         value={servicio.tipo}
                         onChange={(e) => setServicios((actuales) => actuales.map((item, i) => i === indice ? { ...item, tipo: e.target.value } : item))}
+                        disabled={(servicio.valorAbonado ?? 0) > 0}
                         className="ml-2 bg-background border border-border px-2 py-1 rounded-lg text-sm text-foreground"
                       >
                         {TIPOS_SERVICIO
@@ -1838,11 +1914,17 @@ export default function Creditos() {
                           .map((tipo) => <option key={tipo} value={tipo}>{tipo}</option>)}
                       </select>
                     </label>
+                    {(servicio.valorAbonado ?? 0) > 0 && (
+                      <span className={`rounded-md px-2 py-1 text-[10px] font-medium ${servicio.pagoCompletoAlEditar ? "bg-emerald-500/10 text-emerald-500" : "bg-amber-500/10 text-amber-500"}`}>
+                        {servicio.pagoCompletoAlEditar ? "Pagado" : "Abono parcial"} · {formatCurrency(servicio.valorAbonado ?? 0)}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => setServicios((actuales) => actuales.filter((_, i) => i !== indice))}
                       aria-label={`Quitar ${servicio.tipo}`}
-                      className="p-1 text-muted-foreground hover:text-destructive"
+                      disabled={(servicio.valorAbonado ?? 0) > 0}
+                      className="p-1 text-muted-foreground hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1854,11 +1936,12 @@ export default function Creditos() {
                       </label>
                       <input
                         type="number"
-                        min="0"
                         placeholder="0"
                         value={servicio.valor}
+                        min={servicio.valorAbonado ?? 0}
+                        disabled={servicio.pagoCompletoAlEditar}
                         onChange={(e) => setServicios((actuales) => actuales.map((item, i) => i === indice ? { ...item, valor: e.target.value } : item))}
-                        className="w-36 bg-background border border-border px-3 py-2 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm"
+                        className="w-36 bg-background border border-border px-3 py-2 rounded-xl focus:ring-2 focus:ring-primary outline-none text-sm disabled:opacity-60"
                       />
                     </div>
                     <div className="flex-1 min-w-[200px]">
@@ -1871,7 +1954,8 @@ export default function Creditos() {
                         </p>
                       )}
                       <ManoObraSelector
-                        trabajadores={(trabajadores || []).filter((trabajador) => trabajador.activo)}
+                        trabajadores={trabajadores || []}
+                        disabled={(servicio.valorAbonado ?? 0) > 0}
                         total={parseFloat(servicio.valor) || 0}
                         seleccionados={servicio.trabajadores}
                         fijados={servicio.fijados}
@@ -1986,10 +2070,11 @@ export default function Creditos() {
 
               <div className="flex gap-3 justify-end border-t border-border pt-4">
                 <button
+                  type="button"
                   onClick={() => setShowForm(false)}
                   className="px-5 py-2.5 bg-muted text-foreground rounded-xl font-medium text-sm hover:bg-muted/80"
                 >
-                  Cancelar
+                  Cerrar
                 </button>
                 <button
                   onClick={handleGuardar}
@@ -2004,6 +2089,8 @@ export default function Creditos() {
                 </button>
               </div>
             </div>
+            </div>
+              </section>
           </div>
         )}
 

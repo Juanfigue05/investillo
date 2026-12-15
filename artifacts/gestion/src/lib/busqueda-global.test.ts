@@ -31,4 +31,18 @@ describe("búsqueda global de registros", () => {
 
     expect(filtrarBusquedaGlobal(registros, "factura", 3)).toHaveLength(3);
   });
+
+  it("omite trabajadores inactivos de la búsqueda global", () => {
+    const registros = crearRegistrosBusquedaGlobal({
+      creditos: [],
+      clientes: [],
+      trabajadores: [
+        { id: 1, nombre: "Ana Activa", activo: true },
+        { id: 2, nombre: "Luis Inactivo", activo: false },
+      ],
+    });
+
+    expect(filtrarBusquedaGlobal(registros, "ana activa")).toHaveLength(1);
+    expect(filtrarBusquedaGlobal(registros, "luis inactivo")).toHaveLength(0);
+  });
 });

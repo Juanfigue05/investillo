@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { eventosSincronizacionTable, operacionesSincronizadasTable, trabajadoresTable, pagosSeguroTable } from "@workspace/db/schema";
+import { cierreDiarioTable, eventosSincronizacionTable, operacionesSincronizadasTable, trabajadoresTable, pagosSeguroTable } from "@workspace/db/schema";
 import { eq, sum } from "drizzle-orm";
 import { operacionYaProcesada } from "./lib/operacion-sincronizada";
+import { seguroPorTrabajador } from "../lib/seguro-trabajadores";
 
 const router: IRouter = Router();
 
@@ -11,13 +12,17 @@ function toNum(v: unknown): number {
   return isNaN(n) ? 0 : n;
 }
 
-async function mapTrabajador(t: typeof trabajadoresTable.$inferSelect) {
-  const [{ totalPagado }] = await db
-    .select({ totalPagado: sum(pagosSeguroTable.monto) })
-    .from(pagosSeguroTable)
-    .where(eq(pagosSeguroTable.trabajadorId, t.id));
-
-  const descontado = toNum(t.totalSeguroDescontado);
+async function mapTrabajador(
+  t: typeof trabajadoresTable.$inferSelect,
+  descontado = toNum(t.totalSeguroDescontado),
+  pagadoCalculado?: number,
+) {
+  const [{ totalPagado }] = pagadoCalculado === undefined
+    ? await db
+        .select({ totalPagado: sum(pagosSeguroTable.monto) })
+        .from(pagosSeguroTable)
+        .where(eq(pagosSeguroTable.trabajadorId, t.id))
+    : [{ totalPagado: String(pagadoCalculado) }];
   const pagado = toNum(totalPagado);
 
   return {
@@ -38,6 +43,8 @@ async function mapTrabajador(t: typeof trabajadoresTable.$inferSelect) {
     aplicaSeguro: t.aplicaSeguro,
     fechaProximoPagoSeguro: t.fechaProximoPagoSeguro,
     seguroTotalDescontado: descontado,
+    seguroTotalDescontadoRegistrado: toNum(t.totalSeguroDescontado),
+    seguroDiferenciaConciliacion: descontado - toNum(t.totalSeguroDescontado),
     seguroTotalPagado: pagado,
     seguroSaldoPendiente: Math.max(0, descontado - pagado),
     creadoEn: t.creadoEn,
@@ -45,8 +52,36 @@ async function mapTrabajador(t: typeof trabajadoresTable.$inferSelect) {
 }
 
 router.get("/", async (_req, res) => {
-  const trabajadores = await db.select().from(trabajadoresTable).orderBy(trabajadoresTable.id);
-  res.json(await Promise.all(trabajadores.map(mapTrabajador)));
+  const [trabajadores, cierres, pagos] = await Promise.all([
+    db.select().from(trabajadoresTable).orderBy(trabajadoresTable.id),
+    db.select({ datos: cierreDiarioTable.datos }).from(cierreDiarioTable),
+    db.select({ trabajadorId: pagosSeguroTable.trabajadorId, monto: pagosSeguroTable.monto }).from(pagosSeguroTable),
+  ]);
+  const descuentosPorTrabajador = new Map<number, number>();
+  for (const cierre of cierres) {
+    for (const [trabajadorId, valor] of seguroPorTrabajador(cierre.datos)) {
+      descuentosPorTrabajador.set(
+        trabajadorId,
+        (descuentosPorTrabajador.get(trabajadorId) ?? 0) + valor,
+      );
+    }
+  }
+  const pagosPorTrabajador = new Map<number, number>();
+  for (const pago of pagos) {
+    pagosPorTrabajador.set(
+      pago.trabajadorId,
+      (pagosPorTrabajador.get(pago.trabajadorId) ?? 0) + toNum(pago.monto),
+    );
+  }
+  res.json(await Promise.all(trabajadores.map((trabajador) =>
+    mapTrabajador(
+      trabajador,
+      descuentosPorTrabajador.has(trabajador.id)
+        ? descuentosPorTrabajador.get(trabajador.id)!
+        : toNum(trabajador.totalSeguroDescontado),
+      pagosPorTrabajador.get(trabajador.id) ?? 0,
+    ),
+  )));
 });
 
 router.post("/", async (req, res) => {

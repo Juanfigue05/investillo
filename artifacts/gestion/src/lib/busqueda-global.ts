@@ -72,6 +72,7 @@ export function crearRegistrosBusquedaGlobal(
 
   const trabajadores = datos.trabajadores.flatMap((valor) => {
     if (!esObjeto(valor)) return [];
+    if (valor.activo === false) return [];
     const nombre = texto(valor.nombre);
     const telefono = texto(valor.telefono);
     const id = texto(valor.id);

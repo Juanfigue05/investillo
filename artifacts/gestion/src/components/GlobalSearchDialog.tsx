@@ -88,7 +88,10 @@ export function GlobalSearchDialog() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          datosRef.current = null;
+          setOpen(true);
+        }}
         aria-label="Búsqueda global"
         className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
       >

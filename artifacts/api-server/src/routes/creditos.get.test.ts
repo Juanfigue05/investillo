@@ -1,10 +1,16 @@
 import "../lib/solo-base-de-pruebas";
 import { afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
+import { pool } from "@workspace/db";
 import app from "../app";
+import {
+  claveBloqueoGlobalOrdenVentas,
+  claveBloqueoOrdenVentas,
+} from "../lib/orden-ventas-diarias";
 
 const creditosCreados: number[] = [];
 const clientesCreados: number[] = [];
+const operacionesCreadas: string[] = [];
 
 afterEach(async () => {
   for (const id of creditosCreados.splice(0)) {
@@ -13,7 +19,28 @@ afterEach(async () => {
   for (const id of clientesCreados.splice(0)) {
     await request(app).delete(`/api/clientes/${id}`);
   }
+  for (const operationId of operacionesCreadas.splice(0)) {
+    await pool.query("DELETE FROM eventos_sincronizacion WHERE operation_id = $1", [operationId]);
+    await pool.query("DELETE FROM operaciones_sincronizadas WHERE operation_id = $1", [operationId]);
+  }
 });
+
+async function esperarBloqueoAdvisory(): Promise<void> {
+  const limite = Date.now() + 5_000;
+  while (Date.now() < limite) {
+    const resultado = await pool.query<{ cantidad: string }>(
+      `SELECT COUNT(*)::text AS cantidad
+         FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND wait_event_type = 'Lock'
+          AND wait_event = 'advisory'
+          AND query LIKE '%pg_advisory_xact_lock%'`,
+    );
+    if (Number(resultado.rows[0]?.cantidad) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("La operación no llegó a esperar el bloqueo de orden por fecha");
+}
 
 describe("GET /api/creditos", () => {
   it("devuelve varios créditos con sus líneas asociadas", async () => {
@@ -378,6 +405,300 @@ describe("GET /api/creditos/:id", () => {
         lineas: [{ ...linea, precioVenta: 80, valorAbonado: 90 }],
       });
     expect(totalReducido.status).toBe(400);
+  });
+
+  it("responde conflicto al intentar cambiar una línea totalmente pagada", async () => {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const creado = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto: `TEST-LINEA-PAGADA-${Date.now()}`,
+        fechaFactura: hoy,
+        nombreCliente: "Cliente Test Línea Pagada",
+        valorCredito: 100,
+        valorAbonado: 100,
+        abonoInicialFecha: hoy,
+        lineas: [{
+          productoNombre: "Producto totalmente pagado",
+          cantidad: 1,
+          precioVenta: 100,
+          precioCompra: 0,
+          valorAbonado: 100,
+        }],
+      });
+
+    expect(creado.status).toBe(201);
+    creditosCreados.push(creado.body.id as number);
+    const linea = creado.body.lineas[0];
+    const respuesta = await request(app)
+      .put(`/api/creditos/${creado.body.id}`)
+      .send({
+        valorCredito: 100,
+        valorAbonado: 100,
+        lineas: [{
+          ...linea,
+          cantidad: 2,
+          precioVenta: 50,
+        }],
+      });
+
+    expect(respuesta.status).toBe(409);
+    expect(respuesta.body.error).toMatch(/no se puede cambiar la cantidad/i);
+  });
+
+  it("bloquea referencias exactas repetidas al crear o editar créditos", async () => {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const creado = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto: "FACTURA-UNICA-2026",
+        fechaFactura: hoy,
+        nombreCliente: "Taller Éxito",
+        valorCredito: 100,
+        lineas: [{
+          productoNombre: "Producto existente",
+          cantidad: 1,
+          precioVenta: 100,
+          precioCompra: 0,
+        }],
+      });
+
+    expect(creado.status).toBe(201);
+    creditosCreados.push(creado.body.id as number);
+
+    const duplicadoAlCrear = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto: "factura unica 2026",
+        fechaFactura: hoy,
+        nombreCliente: "Taller Exitoo",
+        valorCredito: 80,
+        lineas: [{
+          productoNombre: "Producto duplicado",
+          cantidad: 1,
+          precioVenta: 80,
+          precioCompra: 0,
+        }],
+      });
+    expect(duplicadoAlCrear.status).toBe(409);
+
+    const otroCredito = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto: "FACTURA-DIFERENTE-2026",
+        fechaFactura: hoy,
+        nombreCliente: "Taller Éxito",
+        valorCredito: 50,
+        lineas: [{
+          productoNombre: "Producto diferente",
+          cantidad: 1,
+          precioVenta: 50,
+          precioCompra: 0,
+        }],
+      });
+    expect(otroCredito.status).toBe(201);
+    creditosCreados.push(otroCredito.body.id as number);
+
+    const duplicadoAlEditar = await request(app)
+      .put(`/api/creditos/${otroCredito.body.id}`)
+      .send({
+        concepto: "FACTURA UNICA 2026",
+        nombreCliente: "Taller Éxito",
+      });
+    expect(duplicadoAlEditar.status).toBe(409);
+
+    const persistido = await request(app).get(`/api/creditos/${otroCredito.body.id}`);
+    expect(persistido.body.concepto).toBe("FACTURA-DIFERENTE-2026");
+  });
+
+  it("serializa dos creaciones simultáneas con la misma referencia", async () => {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const concepto = `FACTURA-CONCURRENTE-${Date.now()}`;
+    const crear = () => request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "credito",
+        concepto,
+        fechaFactura: hoy,
+        nombreCliente: "Taller Concurrente",
+        valorCredito: 10,
+        lineas: [{
+          productoNombre: "Producto concurrente",
+          cantidad: 1,
+          precioVenta: 10,
+          precioCompra: 0,
+        }],
+      });
+
+    const respuestas = await Promise.all([crear(), crear()]);
+    const creados = respuestas.filter((respuesta) => respuesta.status === 201);
+    const rechazados = respuestas.filter((respuesta) => respuesta.status === 409);
+    creditosCreados.push(...creados.map((respuesta) => respuesta.body.id as number));
+
+    expect(creados).toHaveLength(1);
+    expect(rechazados).toHaveLength(1);
+  });
+
+  it("serializa el reordenamiento y la reconstrucción de ventas de un crédito por fecha", async () => {
+    const fecha = new Date().toISOString().slice(0, 10);
+    const crearCreditoConAbono = async (sufijo: string) => {
+      const creado = await request(app)
+        .post("/api/creditos")
+        .send({
+          tipo: "credito",
+          concepto: `TEST-ORDEN-BLOQUEO-${sufijo}-${crypto.randomUUID()}`,
+          fechaFactura: fecha,
+          nombreCliente: `Cliente Test Orden ${sufijo}`,
+          valorCredito: 100,
+          valorAbonado: 25,
+          abonoInicialFecha: fecha,
+          abonoInicialVentaFecha: fecha,
+          lineas: [{
+            productoNombre: `Producto Test Orden ${sufijo}`,
+            cantidad: 1,
+            precioVenta: 100,
+            precioCompra: 0,
+            valorAbonado: 25,
+          }],
+        });
+
+      expect(creado.status).toBe(201);
+      creditosCreados.push(creado.body.id as number);
+      const ventaId = creado.body._syncVentasGeneradas?.[0]?.id as number | undefined;
+      expect(ventaId).toBeTypeOf("number");
+      return {
+        id: creado.body.id as number,
+        linea: creado.body.lineas[0] as Record<string, unknown>,
+        ventaId: ventaId!,
+      };
+    };
+
+    const creditoA = await crearCreditoConAbono("A");
+    const creditoB = await crearCreditoConAbono("B");
+    const ventaIds = [creditoA.ventaId, creditoB.ventaId];
+    const leerOrden = async () => {
+      const resultado = await pool.query<{ id: number }>(
+        `SELECT id
+           FROM ventas_diarias
+          WHERE id = ANY($1::int[])
+          ORDER BY orden, id`,
+        [ventaIds],
+      );
+      return resultado.rows.map((fila) => fila.id);
+    };
+    const operarReordenamiento = (ids: number[], operationId: string) =>
+      request(app)
+        .put("/api/ventas/reordenar")
+        .set("x-operation-id", operationId)
+        .set("x-sync-apply", "true")
+        .send({ ids, fecha });
+
+    const reordenamientoInicialId = crypto.randomUUID();
+    operacionesCreadas.push(reordenamientoInicialId);
+    const reordenamientoInicial = await operarReordenamiento(
+      [creditoB.ventaId, creditoA.ventaId],
+      reordenamientoInicialId,
+    );
+    expect(reordenamientoInicial.status).toBe(200);
+    expect(await leerOrden()).toEqual([creditoB.ventaId, creditoA.ventaId]);
+
+    const bloqueoReordenamiento = await pool.connect();
+    let solicitudReordenamiento: ReturnType<typeof operarReordenamiento>;
+    let falloReordenamiento: unknown;
+    await bloqueoReordenamiento.query("BEGIN");
+    try {
+      await bloqueoReordenamiento.query(
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        [claveBloqueoOrdenVentas(fecha)],
+      );
+      const operationId = crypto.randomUUID();
+      operacionesCreadas.push(operationId);
+      solicitudReordenamiento = operarReordenamiento(
+        [creditoA.ventaId, creditoB.ventaId],
+        operationId,
+      );
+      await esperarBloqueoAdvisory();
+      await bloqueoReordenamiento.query("COMMIT");
+    } catch (error) {
+      falloReordenamiento = error;
+      await bloqueoReordenamiento.query("ROLLBACK");
+    } finally {
+      bloqueoReordenamiento.release();
+    }
+    const respuestaReordenamiento = await solicitudReordenamiento!;
+    if (falloReordenamiento) throw falloReordenamiento;
+    expect(respuestaReordenamiento.status).toBe(200);
+
+    const bloqueoGlobal = await pool.connect();
+    let solicitudSinFecha: ReturnType<typeof operarReordenamiento>;
+    let falloSinFecha: unknown;
+    await bloqueoGlobal.query("BEGIN");
+    try {
+      await bloqueoGlobal.query(
+        "SELECT pg_advisory_xact_lock_shared(hashtext($1))",
+        [claveBloqueoGlobalOrdenVentas()],
+      );
+      const operationId = crypto.randomUUID();
+      operacionesCreadas.push(operationId);
+      solicitudSinFecha = request(app)
+        .put("/api/ventas/reordenar")
+        .set("x-operation-id", operationId)
+        .set("x-sync-apply", "true")
+        .send({ ids: [creditoB.ventaId, creditoA.ventaId] });
+      await esperarBloqueoAdvisory();
+      await bloqueoGlobal.query("COMMIT");
+    } catch (error) {
+      falloSinFecha = error;
+      await bloqueoGlobal.query("ROLLBACK");
+    } finally {
+      bloqueoGlobal.release();
+    }
+    const respuestaSinFecha = await solicitudSinFecha!;
+    if (falloSinFecha) throw falloSinFecha;
+    expect(respuestaSinFecha.status).toBe(200);
+
+    const bloqueoEdicion = await pool.connect();
+    let solicitudEdicion: ReturnType<ReturnType<typeof request>["put"]>;
+    let falloEdicion: unknown;
+    await bloqueoEdicion.query("BEGIN");
+    try {
+      await bloqueoEdicion.query(
+        "SELECT pg_advisory_xact_lock_shared(hashtext($1))",
+        [claveBloqueoGlobalOrdenVentas()],
+      );
+      await bloqueoEdicion.query(
+        "SELECT pg_advisory_xact_lock(hashtext($1))",
+        [claveBloqueoOrdenVentas(fecha)],
+      );
+      const operationId = crypto.randomUUID();
+      operacionesCreadas.push(operationId);
+      solicitudEdicion = request(app)
+        .put(`/api/creditos/${creditoA.id}`)
+        .set("x-operation-id", operationId)
+        .set("x-sync-apply", "true")
+        .send({ lineas: [creditoA.linea] });
+      await esperarBloqueoAdvisory();
+      await bloqueoEdicion.query(
+        `UPDATE ventas_diarias
+            SET orden = CASE WHEN id = $1 THEN 1 ELSE 2 END
+          WHERE id = ANY($2::int[])`,
+        [creditoB.ventaId, ventaIds],
+      );
+      await bloqueoEdicion.query("COMMIT");
+    } catch (error) {
+      falloEdicion = error;
+      await bloqueoEdicion.query("ROLLBACK");
+    } finally {
+      bloqueoEdicion.release();
+    }
+    const respuestaEdicion = await solicitudEdicion!;
+    if (falloEdicion) throw falloEdicion;
+    expect(respuestaEdicion.status).toBe(200);
+    expect(await leerOrden()).toEqual([creditoB.ventaId, creditoA.ventaId]);
   });
 
   it("serializa pagos concurrentes para no abonar por encima del total", async () => {

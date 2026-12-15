@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Layout } from "@/components/Layout";
 import { useGetTrabajadores, useCrearTrabajador } from "@workspace/api-client-react";
 import { formatCurrency } from "@/lib/utils";
-import { Users, Plus, ShieldCheck, Calendar, Clock, Wallet } from "lucide-react";
+import { Users, Plus, ShieldCheck, Calendar, Clock, Wallet, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   esOperacionEncoladaOffline,
@@ -47,6 +47,8 @@ export default function Trabajadores() {
   const [showAddTrab, setShowAddTrab] = useState(false);
   const [newTrabNombre, setNewTrabNombre] = useState("");
   const [newTrabAplicaSeguro, setNewTrabAplicaSeguro] = useState(false);
+  const [categoriaTrabajador, setCategoriaTrabajador] = useState<"activo" | "inactivo">("activo");
+  const [trabajadorDetalleId, setTrabajadorDetalleId] = useState<number | null>(null);
 
   // Antes había UN solo perfilForm (para el trabajador expandido). Ahora es un mapa: uno por cada trabajador.
   const [perfilForms, setPerfilForms] = useState<Record<number, PerfilForm>>({});
@@ -54,10 +56,12 @@ export default function Trabajadores() {
 
   // Antes había UNA sola lista de pagos (del trabajador expandido). Ahora es un mapa: uno por cada trabajador.
   const [pagosPorTrabajador, setPagosPorTrabajador] = useState<Record<number, PagoSeguro[]>>({});
+  const [errorPagosPorTrabajador, setErrorPagosPorTrabajador] = useState<Record<number, string>>({});
   const [cargandoPagosId, setCargandoPagosId] = useState<number | null>(null);
   const [nuevoPagoFecha, setNuevoPagoFecha] = useState<Record<number, string>>({});
   const [nuevoPagoMonto, setNuevoPagoMonto] = useState<Record<number, string>>({});
   const [registrandoPagoId, setRegistrandoPagoId] = useState<number | null>(null);
+  const [cambiandoEstadoId, setCambiandoEstadoId] = useState<number | null>(null);
 
   const invalidar = () => queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] });
 
@@ -86,7 +90,11 @@ export default function Trabajadores() {
       return nuevos;
     });
     trabajadores.forEach((t: any) => {
-      if (t.aplicaSeguro && !(t.id in pagosPorTrabajador)) cargarPagos(t.id);
+      const tieneSeguimientoSeguro =
+        t.aplicaSeguro ||
+        (t.seguroTotalDescontado ?? 0) > 0 ||
+        (t.seguroTotalPagado ?? 0) > 0;
+      if (tieneSeguimientoSeguro && !(t.id in pagosPorTrabajador)) cargarPagos(t.id);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trabajadores]);
@@ -102,13 +110,57 @@ export default function Trabajadores() {
   const cargarPagos = async (trabajadorId: number) => {
     setCargandoPagosId(trabajadorId);
     try {
-      const res = await fetch(`${API}/trabajadores/${trabajadorId}/pagos-seguro`);
-      const data = await res.json();
+      const data = await leerRespuestaApi<PagoSeguro[]>(
+        fetch(`${API}/trabajadores/${trabajadorId}/pagos-seguro`),
+      );
+      if (!Array.isArray(data)) throw new Error("La respuesta de pagos no tiene el formato esperado.");
       setPagosPorTrabajador((prev) => ({ ...prev, [trabajadorId]: data }));
-    } catch {
-      setPagosPorTrabajador((prev) => ({ ...prev, [trabajadorId]: [] }));
+      setErrorPagosPorTrabajador((prev) => {
+        const { [trabajadorId]: _omit, ...rest } = prev;
+        return rest;
+      });
+    } catch (error) {
+      setErrorPagosPorTrabajador((prev) => ({
+        ...prev,
+        [trabajadorId]: error instanceof Error ? error.message : String(error),
+      }));
     } finally {
       setCargandoPagosId(null);
+    }
+  };
+
+  const cambiarEstadoTrabajador = async (id: number, activo: boolean) => {
+    const trabajador = trabajadores?.find((item: any) => item.id === id);
+    if (!trabajador) return;
+    if (!activo && !window.confirm(
+      `¿Desactivar a ${trabajador.nombre}? Sus registros históricos se conservarán, pero no se podrá asignar a nuevas operaciones.`,
+    )) return;
+
+    setCambiandoEstadoId(id);
+    try {
+      await leerRespuestaApi(fetch(`${API}/trabajadores/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activo }),
+      }));
+      await invalidar();
+      toast({
+        title: activo ? "Trabajador activado" : "Trabajador desactivado",
+        description: `${trabajador.nombre} ${activo ? "está disponible para nuevas operaciones." : "se conserva en los registros históricos."}`,
+      });
+    } catch (error) {
+      if (esOperacionEncoladaOffline(error)) {
+        await invalidar();
+        return;
+      }
+      if (esOperacionOfflineNoGuardada(error)) return;
+      toast({
+        title: "No se pudo cambiar el estado",
+        description: error instanceof Error ? error.message : String(error),
+        variant: "destructive",
+      });
+    } finally {
+      setCambiandoEstadoId(null);
     }
   };
 
@@ -177,6 +229,15 @@ export default function Trabajadores() {
     }
   };
 
+  const trabajadoresCategoria = (trabajadores ?? []).filter((trabajador: any) =>
+    categoriaTrabajador === "activo"
+      ? trabajador.activo !== false
+      : trabajador.activo === false,
+  );
+  const trabajadorDetalle = trabajadores?.find(
+    (trabajador: any) => trabajador.id === trabajadorDetalleId,
+  );
+
   return (
     <Layout>
       <div className="space-y-6">
@@ -216,38 +277,134 @@ export default function Trabajadores() {
         {isLoading ? (
           <div className="text-center py-10 text-muted-foreground text-sm">Cargando trabajadores...</div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            {trabajadores?.map((t: any) => {
+          <>
+            <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+              <button
+                type="button"
+                onClick={() => setCategoriaTrabajador("activo")}
+                aria-pressed={categoriaTrabajador === "activo"}
+                className={`rounded-lg px-4 py-2 text-sm font-medium ${categoriaTrabajador === "activo" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+              >
+                Activos ({(trabajadores ?? []).filter((trabajador: any) => trabajador.activo !== false).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategoriaTrabajador("inactivo")}
+                aria-pressed={categoriaTrabajador === "inactivo"}
+                className={`rounded-lg px-4 py-2 text-sm font-medium ${categoriaTrabajador === "inactivo" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+              >
+                Inactivos ({(trabajadores ?? []).filter((trabajador: any) => trabajador.activo === false).length})
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {trabajadoresCategoria.map((t: any) => (
+                <article key={t.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-bold text-primary">
+                    {t.nombre.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-foreground">{t.nombre}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${t.activo === false ? "bg-muted text-muted-foreground" : "bg-emerald-500/10 text-emerald-500"}`}>
+                        {t.activo === false ? "Inactivo" : "Activo"}
+                      </span>
+                      {t.aplicaSeguro && <span className="text-[11px] text-emerald-500">Seguro habilitado</span>}
+                      {(t.seguroSaldoPendiente ?? 0) > 0 && (
+                        <span className="text-[11px] font-medium text-amber-500">
+                          Saldo seguro: {formatCurrency(t.seguroSaldoPendiente)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTrabajadorDetalleId(t.id)}
+                    className="rounded-lg border border-primary/30 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10"
+                  >
+                    Ver detalles
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void cambiarEstadoTrabajador(t.id, t.activo === false)}
+                    disabled={cambiandoEstadoId === t.id}
+                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    {cambiandoEstadoId === t.id
+                      ? "Guardando..."
+                      : t.activo === false ? "Activar" : "Desactivar"}
+                  </button>
+                </article>
+              ))}
+              {trabajadoresCategoria.length === 0 && (
+                <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                  No hay trabajadores {categoriaTrabajador === "activo" ? "activos" : "inactivos"}.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+
+        {trabajadorDetalle && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-5"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setTrabajadorDetalleId(null);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Información de ${trabajadorDetalle.nombre}`}
+              className="max-h-[92vh] w-full overflow-y-auto rounded-2xl md:w-[70vw] md:max-w-5xl"
+            >
+              <div className="grid grid-cols-1 items-start gap-4">
+            {trabajadores?.filter((trabajador: any) => trabajador.id === trabajadorDetalleId).map((t: any) => {
               const form = perfilForms[t.id];
               const dias = diasRestantes(t.fechaProximoPagoSeguro);
               const pagos = pagosPorTrabajador[t.id] || [];
 
               if (!form) return null;
+              const tieneSeguimientoSeguro =
+                form.aplicaSeguro ||
+                (t.seguroTotalDescontado ?? 0) > 0 ||
+                (t.seguroTotalPagado ?? 0) > 0;
 
               return (
-                <div key={t.id} className="bg-card border border-border rounded-2xl shadow-xl overflow-hidden">
-                  <div className="w-full flex items-center gap-3 p-4">
+                <div key={t.id} className="w-full overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+                  <div className="flex w-full items-center gap-3 p-4">
                     <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary flex-shrink-0">
                       {t.nombre.charAt(0).toUpperCase()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground text-sm">{t.nombre}</p>
                       <div className="flex items-center gap-2 mt-0.5">
+                        <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${t.activo === false ? "bg-muted text-muted-foreground" : "bg-emerald-500/10 text-emerald-500"}`}>
+                          {t.activo === false ? "Inactivo" : "Activo"}
+                        </span>
                         {t.aplicaSeguro && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
-                            <ShieldCheck className="w-3 h-3" /> Seguro activo
+                            <ShieldCheck className="w-3 h-3" /> Seguro habilitado
                           </span>
                         )}
-                        {t.aplicaSeguro && t.seguroSaldoPendiente > 0 && (
+                        {t.seguroSaldoPendiente > 0 && (
                           <span className="text-[10px] font-medium text-amber-400">Saldo: {formatCurrency(t.seguroSaldoPendiente)}</span>
                         )}
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setTrabajadorDetalleId(null)}
+                      aria-label="Cerrar información del trabajador"
+                      className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
                   </div>
 
                   <div className="border-t border-border p-4 space-y-4">
                     {/* ── Perfil ── */}
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs font-medium text-muted-foreground mb-1">Nombre</label>
                         <input value={form.nombre} onChange={(e) => actualizarCampoPerfil(t.id, { nombre: e.target.value })}
@@ -268,7 +425,7 @@ export default function Trabajadores() {
                         <input value={form.eps} onChange={(e) => actualizarCampoPerfil(t.id, { eps: e.target.value })}
                           className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none" />
                       </div>
-                      <div className="col-span-2">
+                      <div className="sm:col-span-2">
                         <label className="block text-xs font-medium text-muted-foreground mb-1">Número de seguro</label>
                         <input value={form.numeroSeguro} onChange={(e) => actualizarCampoPerfil(t.id, { numeroSeguro: e.target.value })}
                           className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none" />
@@ -301,11 +458,17 @@ export default function Trabajadores() {
                     </button>
 
                     {/* ── Seguro ── */}
-                    {form.aplicaSeguro && (
+                    {tieneSeguimientoSeguro && (
                       <div className="border-t border-border pt-4 space-y-3">
                         <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
                           <ShieldCheck className="w-4 h-4 text-emerald-400" /> Seguimiento del seguro
                         </h4>
+
+                        {Math.abs(t.seguroDiferenciaConciliacion ?? 0) > 0.01 && (
+                          <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+                            El acumulado guardado no coincide con los cierres diarios. Se usa el total calculado desde los cierres ({formatCurrency(t.seguroTotalDescontado)}); el acumulado anterior era {formatCurrency(t.seguroTotalDescontadoRegistrado)}.
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="bg-background rounded-xl border border-border p-3">
@@ -351,6 +514,10 @@ export default function Trabajadores() {
                           <p className="text-xs font-medium text-muted-foreground mb-1.5">Historial de pagos</p>
                           {cargandoPagosId === t.id ? (
                             <p className="text-xs text-muted-foreground">Cargando...</p>
+                          ) : errorPagosPorTrabajador[t.id] ? (
+                            <p role="alert" className="text-xs text-destructive">
+                              No se pudo cargar el historial: {errorPagosPorTrabajador[t.id]}
+                            </p>
                           ) : pagos.length === 0 ? (
                             <p className="text-xs text-muted-foreground">Sin pagos registrados todavía.</p>
                           ) : (
@@ -370,6 +537,8 @@ export default function Trabajadores() {
                 </div>
               );
             })}
+          </div>
+            </section>
           </div>
         )}
 

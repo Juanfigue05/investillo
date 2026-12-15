@@ -1406,9 +1406,7 @@ export default function NosDebePage() {
                         )}
                       <div className="flex flex-wrap gap-2">
                         <ManoObraSelector
-                          trabajadores={(trabajadores || []).filter(
-                            (t) => t.activo,
-                          )}
+                          trabajadores={trabajadores || []}
                           total={manoObraValor}
                           seleccionados={manoObra.trabajadores}
                           fijados={manoObra.fijados}

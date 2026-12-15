@@ -160,7 +160,7 @@ function GruposTrabajoPanel({
 }: {
   open: boolean;
   onClose: () => void;
-  trabajadores: { id: number; nombre: string }[];
+  trabajadores: { id: number; nombre: string; activo?: boolean }[];
   gruposDefault: GrupoDefault[];
   recargarGruposDefault: () => void;
   quitarGrupoDefault: (id: number) => void;
@@ -318,7 +318,7 @@ function GruposTrabajoPanel({
             <div className="bg-background border border-border rounded-xl p-4 space-y-3">
               <p className="text-sm font-medium text-foreground">Armar grupo</p>
               <div className="flex flex-wrap gap-2">
-                {trabajadores.map((t) => (
+                {trabajadores.filter((trabajador) => trabajador.activo !== false).map((t) => (
                   <button
                     key={t.id}
                     onClick={() => toggleSeleccion(t.id)}
@@ -857,7 +857,7 @@ export default function CierreDiario() {
           <div className="bg-card border border-border rounded-2xl p-4 shadow-lg space-y-3">
             <p className="text-sm font-medium text-foreground">Selecciona o escribe el nombre:</p>
             <div className="flex gap-2 flex-wrap">
-              {trabajadores?.map((t) => (
+              {trabajadores?.filter((trabajador) => trabajador.activo !== false).map((t) => (
                 <button key={t.id} onClick={() => agregarDesdeLista(t.id, t.nombre)} className="px-3 py-1.5 bg-muted hover:bg-primary/10 hover:text-primary border border-border rounded-lg text-sm transition-colors">
                   {t.nombre}
                 </button>

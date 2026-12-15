@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, pool } from "@workspace/db";
+import { db } from "@workspace/db";
 import { eventosSincronizacionTable, movimientosInventarioTable, ventasDiariasTable, productosTable } from "@workspace/db/schema";
 import { eq, sql, and, gte, lte } from "drizzle-orm";
 import { manoObraTable, distribucionesTable, trabajadoresTable, operacionesSincronizadasTable } from "@workspace/db/schema";
@@ -20,6 +20,11 @@ import {
   validarExistenciasNoNegativas,
 } from "../lib/inventario-stock";
 import { debeAjustarInventarioVenta } from "./ventas-inventario.logic";
+import {
+  claveBloqueoGlobalOrdenVentas,
+  claveBloqueoOrdenVentas,
+  compararVentasPorOrden,
+} from "../lib/orden-ventas-diarias";
 
 const router: IRouter = Router();
 
@@ -123,32 +128,12 @@ router.get("/", async (req, res) => {
   const { fecha } = req.query;
   if (fecha) {
     const ventas = await db.select().from(ventasDiariasTable).where(eq(ventasDiariasTable.fecha, String(fecha)));
-    const ordenadas = [...ventas].sort((a, b) => {
-      if (a.orden != null || b.orden != null) {
-        if (a.orden == null) return 1;
-        if (b.orden == null) return -1;
-        if (a.orden !== b.orden) return a.orden - b.orden;
-      }
-      const aCreado = a.creadoEn ? new Date(a.creadoEn).getTime() : 0;
-      const bCreado = b.creadoEn ? new Date(b.creadoEn).getTime() : 0;
-      if (aCreado !== bCreado) return aCreado - bCreado;
-      return Number(a.id) - Number(b.id);
-    });
+    const ordenadas = [...ventas].sort(compararVentasPorOrden);
     res.json(await Promise.all(ordenadas.map(mapVenta)));
     return;
   }
   const ventas = await db.select().from(ventasDiariasTable);
-  const ordenadas = [...ventas].sort((a, b) => {
-    if (a.orden != null || b.orden != null) {
-      if (a.orden == null) return 1;
-      if (b.orden == null) return -1;
-      if (a.orden !== b.orden) return a.orden - b.orden;
-    }
-    const aCreado = a.creadoEn ? new Date(a.creadoEn).getTime() : 0;
-    const bCreado = b.creadoEn ? new Date(b.creadoEn).getTime() : 0;
-    if (aCreado !== bCreado) return aCreado - bCreado;
-    return Number(a.id) - Number(b.id);
-  });
+  const ordenadas = [...ventas].sort(compararVentasPorOrden);
   res.json(await Promise.all(ordenadas.map(mapVenta)));
 });
 
@@ -387,21 +372,66 @@ router.put("/reordenar", async (req, res) => {
     return;
   }
 
-  const client = await pool.connect();
-  try {
+  const resultado = await db.transaction(async (tx) => {
+    const claveOperacion = `ventas-reordenar-operacion:${operationId}`;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${claveOperacion}))`);
+
+    const [operacionProcesada] = await tx
+      .select()
+      .from(operacionesSincronizadasTable)
+      .where(eq(operacionesSincronizadasTable.operationId, operationId));
+    if (operacionProcesada) {
+      return {
+        yaProcesado: true as const,
+        recursoId: operacionProcesada.recursoId,
+      };
+    }
+
+    if (fecha) {
+      await tx.execute(sql`
+        SELECT pg_advisory_xact_lock_shared(hashtext(${claveBloqueoGlobalOrdenVentas()}))
+      `);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${claveBloqueoOrdenVentas(fecha)}))`);
+    } else {
+      // Without a date, exclude all date-scoped writers before touching any rows.
+      await tx.execute(sql`
+        SELECT pg_advisory_xact_lock(hashtext(${claveBloqueoGlobalOrdenVentas()}))
+      `);
+    }
+
     const posiciones = ids.map((_, i) => i + 1);
-    await client.query(
-      `UPDATE ventas_diarias AS v SET orden = u.orden
-       FROM UNNEST($1::int[], $2::int[]) AS u(id, orden)
+    const filtroFecha = fecha ? sql`AND v.fecha = ${fecha}::date` : sql``;
+    await tx.execute(sql`
+      UPDATE ventas_diarias AS v SET orden = u.orden
+       FROM UNNEST(${ids}::int[], ${posiciones}::int[]) AS u(id, orden)
         WHERE v.id = u.id
-        ${fecha ? "AND v.fecha = $3::date" : ""}`,
-            fecha ? [ids, posiciones, fecha] : [ids, posiciones],
-    );
-  } finally {
-    client.release();
+        ${filtroFecha}
+    `);
+    if (!req.header("x-sync-apply")) {
+      await tx.insert(eventosSincronizacionTable).values({
+        operationId,
+        entidad: "ventas_orden",
+        entidadId: operationId,
+        tipo: "reordenar",
+        metodo: "PUT",
+        endpoint: "/ventas/reordenar",
+        payload: req.body,
+        origen: "local",
+      });
+    }
+    await tx.insert(operacionesSincronizadasTable)
+      .values({ operationId, tipo: "ventas_orden", recursoId: null })
+      .onConflictDoNothing();
+    return { yaProcesado: false as const, recursoId: null };
+  });
+  if (resultado.yaProcesado) {
+    res.json({
+      ok: true,
+      yaProcesado: true,
+      recursoId: resultado.recursoId,
+    });
+    return;
   }
-  if (!req.header("x-sync-apply")) await db.insert(eventosSincronizacionTable).values({ operationId, entidad: "ventas_orden", entidadId: operationId, tipo: "reordenar", metodo: "PUT", endpoint: "/ventas/reordenar", payload: req.body, origen: "local" });
-  await db.insert(operacionesSincronizadasTable).values({ operationId, tipo: "ventas_orden", recursoId: null }).onConflictDoNothing();
   res.json({ ok: true });
 });
 
