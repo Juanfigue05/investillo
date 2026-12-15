@@ -5,14 +5,12 @@ import {
   eventosSincronizacionTable,
   historialDiasTable,
   operacionesSincronizadasTable,
-  trabajadoresTable,
   ventasDiariasTable,
 } from "@workspace/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { fechaColombia } from "./fecha";
 import { logger } from "./logger";
 import { asegurarTablaBorradores } from "../routes/cierre-diario";
-import { seguroPorTrabajador } from "./seguro-trabajadores";
 
 const ZONA_HORARIA = "America/Bogota";
 const INTERVALO_MS = 60_000;
@@ -97,14 +95,6 @@ async function guardarCierreDelBorrador(fecha: string) {
       .returning({ id: cierreDiarioTable.id });
     if (!creado) return false;
 
-    for (const [trabajadorId, valor] of seguroPorTrabajador(datos)) {
-      await tx
-        .update(trabajadoresTable)
-        .set({
-          totalSeguroDescontado: sql`${trabajadoresTable.totalSeguroDescontado} + ${valor}`,
-        })
-        .where(eq(trabajadoresTable.id, trabajadorId));
-    }
     await tx
       .delete(cierreDiarioBorradoresTable)
       .where(eq(cierreDiarioBorradoresTable.fecha, fecha));

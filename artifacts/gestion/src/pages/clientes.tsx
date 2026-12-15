@@ -1662,37 +1662,66 @@ export default function Clientes() {
 
                 <section className="space-y-3">
                   <div className="flex items-center justify-between gap-3">
-                    <h3 className="font-semibold text-foreground">
-                      Créditos pendientes
-                    </h3>
+                    <div>
+                      <h3 className="font-semibold text-foreground">
+                        Créditos pendientes
+                      </h3>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Ordenados del más reciente al más antiguo
+                      </p>
+                    </div>
                     <span className="text-xs text-muted-foreground">
                       {creditosPendientesCuenta.length} crédito
                       {creditosPendientesCuenta.length === 1 ? "" : "s"}
                     </span>
                   </div>
                   {creditosPendientesCuenta.length > 0 ? (
-                    <div className="space-y-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       {creditosPendientesCuenta.map((credito) => (
-                        <div
+                        <article
                           key={credito.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"
+                          className="min-w-0 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-foreground">
-                              {credito.concepto || `Crédito #${credito.id}`}
-                            </p>
-                            <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                              <CalendarDays className="h-3 w-3" />
-                              {fechaCuenta(credito.fechaFactura)}
-                              {credito.placaVehiculo
-                                ? ` · ${credito.placaVehiculo}`
-                                : ""}
-                            </p>
+                          <div className="flex min-w-0 items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="inline-flex rounded-full bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                                Crédito pendiente
+                              </span>
+                              <p className="mt-2 break-words text-sm font-semibold text-foreground">
+                                {credito.concepto || `Crédito #${credito.id}`}
+                              </p>
+                              <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                                <CalendarDays className="h-3 w-3 shrink-0" />
+                                <span>{fechaCuenta(credito.fechaFactura)}</span>
+                                {credito.placaVehiculo && (
+                                  <span>· {credito.placaVehiculo}</span>
+                                )}
+                              </p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <p className="text-[11px] text-muted-foreground">
+                                Saldo pendiente
+                              </p>
+                              <p className="mt-1 text-sm font-bold text-amber-600 dark:text-amber-400">
+                                {formatCurrency(credito.valorRestante)}
+                              </p>
+                            </div>
                           </div>
-                          <p className="font-semibold text-amber-500">
-                            {formatCurrency(credito.valorRestante)}
-                          </p>
-                        </div>
+                          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-amber-500/15 pt-3 text-xs">
+                            <div>
+                              <p className="text-muted-foreground">Valor del crédito</p>
+                              <p className="mt-1 font-semibold text-foreground">
+                                {formatCurrency(credito.valorCredito)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-muted-foreground">Abonado</p>
+                              <p className="mt-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                                {formatCurrency(credito.valorAbonado)}
+                              </p>
+                            </div>
+                          </div>
+                        </article>
                       ))}
                     </div>
                   ) : (
@@ -1703,15 +1732,20 @@ export default function Clientes() {
                 </section>
 
                 <section className="space-y-3">
-                  <h3 className="font-semibold text-foreground">
-                    Historial de la cuenta
-                  </h3>
+                  <div>
+                    <h3 className="font-semibold text-foreground">
+                      Historial de la cuenta
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Ordenado del más reciente al más antiguo
+                    </p>
+                  </div>
                   {movimientosCuenta.length > 0 ? (
-                    <div className="space-y-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       {movimientosCuenta.map((movimiento) => (
-                        <div
+                        <article
                           key={movimiento.id}
-                          className="flex items-center gap-3 rounded-xl border border-border bg-background/40 p-3"
+                          className="flex min-w-0 items-start gap-3 rounded-2xl border border-border bg-background/40 p-4"
                         >
                           <span
                             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
@@ -1727,17 +1761,24 @@ export default function Clientes() {
                             )}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-foreground">
-                              {movimiento.tipo === "credito"
-                                ? `Crédito · ${movimiento.descripcion}`
-                                : `Abono · ${movimiento.descripcion}`}
+                            <span
+                              className={`inline-flex rounded-full px-2 py-1 text-[11px] font-semibold ${
+                                movimiento.tipo === "credito"
+                                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                              }`}
+                            >
+                              {movimiento.tipo === "credito" ? "Crédito" : "Abono"}
+                            </span>
+                            <p className="mt-2 break-words text-sm font-medium text-foreground">
+                              {movimiento.descripcion}
                             </p>
                             <p className="text-xs text-muted-foreground">
                               {fechaCuenta(movimiento.fecha)}
                             </p>
                           </div>
                           <p
-                            className={`whitespace-nowrap text-sm font-semibold ${
+                            className={`shrink-0 whitespace-nowrap text-right text-sm font-bold ${
                               movimiento.tipo === "credito"
                                 ? "text-amber-600"
                                 : "text-emerald-600"
@@ -1746,7 +1787,7 @@ export default function Clientes() {
                             {movimiento.tipo === "credito" ? "+" : "−"}
                             {formatCurrency(movimiento.valor)}
                           </p>
-                        </div>
+                        </article>
                       ))}
                     </div>
                   ) : (

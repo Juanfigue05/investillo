@@ -220,8 +220,6 @@ router.patch("/nomina/dia", async (req, res) => {
   if (!Array.isArray(datos)) { res.status(400).json({ error: "Formato del cierre no reconocido" }); return; }
   const registro = datos.find((item: any) => Number(item?.trabajadorId) === Number(trabajadorId));
   if (!registro) { res.status(404).json({ error: "Trabajador no encontrado en ese cierre" }); return; }
-  const seguroAnterior =
-    seguroPorTrabajador([registro]).get(Number(trabajadorId)) ?? 0;
   const nuevoValor = parseReportNumber(valor);
   const nuevoDescuento = parseReportNumber(descuentoOtros);
   const nuevoSeguro = parseReportNumber(seguro);
@@ -235,12 +233,6 @@ router.patch("/nomina/dia", async (req, res) => {
   const nuevoTotalPagar = datos.reduce((sum: number, item: any) => sum + parseReportNumber(item?.calc?.total), 0);
   try {
     const actualizado = await db.transaction(async (tx) => {
-      const deltaSeguro = nuevoSeguro - seguroAnterior;
-      if (deltaSeguro !== 0) {
-        await tx.update(trabajadoresTable)
-          .set({ totalSeguroDescontado: sql`${trabajadoresTable.totalSeguroDescontado} + ${deltaSeguro}` })
-          .where(eq(trabajadoresTable.id, trabajadorId));
-      }
       const [fila] = await tx.update(cierreDiarioTable)
         .set({ fecha, datos: Array.isArray(cierre.datos) ? datos : { ...(cierre.datos as any), trabajadores: datos }, totalPagar: Math.round(nuevoTotalPagar) })
         .where(eq(cierreDiarioTable.id, cierre.id))

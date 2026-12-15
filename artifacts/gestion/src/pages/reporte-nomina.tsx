@@ -408,6 +408,7 @@ export default function ReporteNomina() {
               <div className="bg-cyan-400 text-black font-bold text-center py-1">
                 TENSIONADAS MES {NOMBRES_MES[parseInt(mes.split("-")[1])].toUpperCase()} {mes.split("-")[0]}
               </div>
+              <div className="overflow-x-auto">
               <table className="w-full bg-cyan-50 nomina-tensionadas-table">
                 <thead>
                   <tr className="bg-cyan-200 text-black">
@@ -453,6 +454,7 @@ export default function ReporteNomina() {
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
 
             <div className="nomina-trabajadores-print">
@@ -467,6 +469,7 @@ export default function ReporteNomina() {
                   <div className="bg-amber-400 text-black font-bold text-center py-1">
                     MES {NOMBRES_MES[parseInt(mes.split("-")[1])].toUpperCase()} {mes.split("-")[0]} {t.nombre.toUpperCase()}
                   </div>
+                  <div className="overflow-x-auto">
                   <table className="w-full bg-amber-50 nomina-table">
                     <colgroup>
                       {anchos.map((ancho: string, indice: number) => <col key={indice} style={{ width: ancho }} />)}
@@ -526,6 +529,7 @@ export default function ReporteNomina() {
                       })()}
                     </tfoot>
                   </table>
+                  </div>
                 </div>
 
               </div>

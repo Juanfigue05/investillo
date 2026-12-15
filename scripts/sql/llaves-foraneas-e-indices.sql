@@ -108,12 +108,6 @@ DO $$ BEGIN
 END $$;
 
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pagos_seguro_trabajador_id_fk' AND conrelid = 'pagos_seguro'::regclass) THEN
-    ALTER TABLE pagos_seguro ADD CONSTRAINT pagos_seguro_trabajador_id_fk FOREIGN KEY (trabajador_id) REFERENCES trabajadores (id);
-  END IF;
-END $$;
-
-DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'vehiculos_cliente_cliente_id_fk' AND conrelid = 'vehiculos_cliente'::regclass) THEN
     ALTER TABLE vehiculos_cliente ADD CONSTRAINT vehiculos_cliente_cliente_id_fk FOREIGN KEY (cliente_id) REFERENCES clientes (id);
   END IF;
@@ -153,7 +147,6 @@ CREATE INDEX IF NOT EXISTS mano_obra_venta_id_idx ON mano_obra (venta_id) WHERE 
 CREATE INDEX IF NOT EXISTS mano_obra_fecha_idx ON mano_obra (fecha);
 CREATE INDEX IF NOT EXISTS historial_precios_producto_id_idx ON historial_precios (producto_id);
 CREATE INDEX IF NOT EXISTS obra_electronica_trabajador_id_idx ON obra_electronica (trabajador_id) WHERE trabajador_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS pagos_seguro_trabajador_id_idx ON pagos_seguro (trabajador_id);
 CREATE INDEX IF NOT EXISTS vehiculos_cliente_cliente_id_idx ON vehiculos_cliente (cliente_id);
 
 COMMIT;

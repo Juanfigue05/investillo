@@ -68,10 +68,6 @@ async function verificarConsistencia() {
     SELECT 'distribuciones_mano_obra.trabajador_id', COUNT(*)
     FROM distribuciones_mano_obra x LEFT JOIN trabajadores t ON t.id = x.trabajador_id
     WHERE t.id IS NULL
-    UNION ALL
-    SELECT 'pagos_seguro.trabajador_id', COUNT(*)
-    FROM pagos_seguro x LEFT JOIN trabajadores t ON t.id = x.trabajador_id
-    WHERE t.id IS NULL
   `);
   for (const row of referenciasHuerfanas.rows as any[]) {
     if (Number(row.cantidad) > 0) {

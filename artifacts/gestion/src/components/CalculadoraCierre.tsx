@@ -276,8 +276,8 @@ export function CalculadoraCierre({
         className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-[1600px] max-h-[94vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-card border-b border-border px-6 py-3.5 flex items-center justify-between shrink-0 z-10">
-          <h2 className="text-lg font-display font-bold text-foreground flex items-center gap-2">
+        <div className="bg-card border-b border-border px-3 py-3.5 sm:px-6 flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
+          <h2 className="min-w-0 text-base sm:text-lg font-display font-bold text-foreground flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 border border-primary/30">
               <CalcIcon className="w-4 h-4 text-primary" />
             </span>
@@ -309,7 +309,7 @@ export function CalculadoraCierre({
           </div>
         </div>
 
-        <div className="p-5 lg:p-6 space-y-5 overflow-hidden bg-background">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 lg:p-6 space-y-5 bg-background">
           {/* ── Fila principal: Suma | Resta+ManoObra+Esperado | Monedas | Billetes ── */}
           <div className="grid grid-cols-1 xl:grid-cols-[1.3fr_1.1fr_0.85fr_0.85fr] gap-4">
             {/* Suma */}

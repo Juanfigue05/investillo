@@ -27,7 +27,6 @@ export const ENTIDAD_TABLA = {
   venta: "ventas_diarias",
   compra: "compras",
   trabajador: "trabajadores",
-  pago_seguro: "pagos_seguro",
   mano_obra: "mano_obra",
   grupo_trabajo: "grupos_trabajo_default",
   descuento_inventario: "descuentos_inventario",
@@ -217,16 +216,6 @@ export const REGLAS_REFERENCIAS: readonly ReglaReferencias[] = [
   { metodo: "DELETE", endpoint: "/inventario/:id", campos: [] },
   { metodo: "POST", endpoint: "/trabajadores", campos: [] },
   { metodo: "PUT", endpoint: "/trabajadores/:id", campos: [] },
-  {
-    metodo: "POST",
-    endpoint: "/trabajadores/:trabajadorId/pagos-seguro",
-    campos: [],
-  },
-  {
-    metodo: "DELETE",
-    endpoint: "/trabajadores/:trabajadorId/pagos-seguro/:id",
-    campos: [],
-  },
   { metodo: "POST", endpoint: "/clientes", campos: [] },
   {
     metodo: "DELETE",

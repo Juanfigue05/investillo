@@ -600,7 +600,9 @@ Render ejecuta el API y Aiven conserva la base PostgreSQL principal. El computad
 
 Antes de fusionar o desplegar cambios, completa los pasos de configuración de esta sección y el [procedimiento de primer arranque de sincronización](#primer-arranque-aiven-a-pc), incluidos los requisitos previos de la base de datos.
 
-Si el cambio incluye una migración SQL, ejecútala primero contra la base de producción de Aiven y confirma que terminó correctamente antes de desplegar el API. El cambio de registro de llegadas de compras se aplica con `pnpm run db:migrate:compras`, que carga `.env.api`, valida que el destino sea Aiven y agrega las columnas sin alterar los registros existentes. El SQL está en [`20261113_compras_llegada.sql`](./lib/db/migrations/20261113_compras_llegada.sql). Los servicios asignados a créditos se habilitan con `pnpm run db:migrate:servicios-creditos`, que agrega y verifica la columna `tipo_servicio` de forma no destructiva; su SQL está en [`20261117_servicios_creditos.sql`](./lib/db/migrations/20261117_servicios_creditos.sql). No ejecutes `db:push` como sustituto sin revisar sus cambios propuestos.
+Para migraciones SQL aditivas, como llegadas de compras y servicios asignados a créditos, ejecútalas primero contra la base de producción de Aiven y confirma que terminaron correctamente antes de desplegar el API. El cambio de registro de llegadas de compras se aplica con `pnpm run db:migrate:compras`, que carga `.env.api`, valida que el destino sea Aiven y agrega las columnas sin alterar los registros existentes. El SQL está en [`20261113_compras_llegada.sql`](./lib/db/migrations/20261113_compras_llegada.sql). Los servicios asignados a créditos se habilitan con `pnpm run db:migrate:servicios-creditos`, que agrega y verifica la columna `tipo_servicio` de forma no destructiva; su SQL está en [`20261117_servicios_creditos.sql`](./lib/db/migrations/20261117_servicios_creditos.sql).
+
+La eliminación del seguimiento de pagos de seguro es destructiva y requiere otro orden: primero realiza y verifica un respaldo; después despliega el API actualizado y confirma que está saludable; solo entonces ejecuta `pnpm run db:migrate:seguimiento-seguro` contra Aiven. Así se evita que una versión anterior del API intente leer o actualizar las columnas y la tabla que se eliminarán. La migración borra deliberadamente el historial de pagos y los campos acumulados/fecha de seguimiento, pero conserva `aplica_seguro` y los datos de Cierre Diario. Para retirar esos datos también de una base local, realiza y verifica un respaldo local y usa `pnpm run db:migrate:seguimiento-seguro:local`. El SQL está en [`20261215_eliminar_seguimiento_seguro.sql`](./lib/db/migrations/20261215_eliminar_seguimiento_seguro.sql). No ejecutes `db:push` como sustituto sin revisar sus cambios propuestos.
 
 1. Crea cuenta en **[render.com](https://render.com)** (puedes entrar directo con tu cuenta de GitHub).
 2. Clic en **"New +"** → **"Web Service"** → conecta tu repositorio de GitHub.
@@ -1002,7 +1004,7 @@ Este procedimiento prepara una instalación limpia del portátil usando Aiven co
       'distribuciones_mano_obra_trabajador_fk',
       'historial_precios_compra_id_fk', 'historial_precios_producto_id_fk',
       'mano_obra_credito_id_fk', 'mano_obra_venta_id_fk',
-      'obra_electronica_trabajador_id_fk', 'pagos_seguro_trabajador_id_fk',
+      'obra_electronica_trabajador_id_fk',
       'vehiculos_cliente_cliente_id_fk', 'ventas_diarias_credito_abono_id_fk',
       'ventas_diarias_mano_obra_id_fk', 'ventas_diarias_producto_id_fk'
     ]);
@@ -1019,7 +1021,7 @@ Este procedimiento prepara una instalación limpia del portátil usando Aiven co
       'distribuciones_mano_obra_trab_idx', 'mano_obra_credito_id_idx',
       'mano_obra_venta_id_idx', 'mano_obra_fecha_idx',
       'historial_precios_producto_id_idx', 'obra_electronica_trabajador_id_idx',
-      'pagos_seguro_trabajador_id_idx', 'vehiculos_cliente_cliente_id_idx'
+      'vehiculos_cliente_cliente_id_idx'
     ]);
 
   SELECT origen, count(*) AS filas_respaldadas
@@ -1142,7 +1144,6 @@ TRUNCATE TABLE
   historial_precios,
   historial_dias,
   trabajadores,
-  pagos_seguro,
   mano_obra,
   distribuciones_mano_obra,
   clientes,

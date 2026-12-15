@@ -1,9 +1,8 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { cierreDiarioBorradoresTable, cierreDiarioTable, eventosSincronizacionTable, trabajadoresTable } from "@workspace/db/schema";
+import { cierreDiarioBorradoresTable, cierreDiarioTable, eventosSincronizacionTable } from "@workspace/db/schema";
 import { eq, desc, sql } from "drizzle-orm";
 import { operacionesSincronizadasTable } from "@workspace/db/schema";
-import { seguroPorTrabajador } from "../lib/seguro-trabajadores";
 
 const router = Router();
 let tablaBorradoresLista: Promise<void> | null = null;
@@ -93,25 +92,10 @@ router.post("/", async (req, res) => {
       if (ya) { res.status(200).json({ ok: true, yaProcesado: true, recursoId: ya.recursoId }); return; }
     }
 
-    const nuevo = seguroPorTrabajador(datos);
-
     const resultado = await db.transaction(async (tx) => {
       const [existing] = await tx.select().from(cierreDiarioTable).where(eq(cierreDiarioTable.fecha, fecha)).limit(1);
       if (existing && !editar) {
         throw new Error("CIERRE_YA_EXISTE");
-      }
-      const anterior = existing ? seguroPorTrabajador(existing.datos) : new Map<number, number>();
-
-      // Calcula el delta (nuevo - anterior) por trabajador, para no duplicar si se edita un cierre ya guardado
-      const idsAfectados = new Set([...nuevo.keys(), ...anterior.keys()]);
-      for (const trabajadorId of idsAfectados) {
-        const delta = (nuevo.get(trabajadorId) || 0) - (anterior.get(trabajadorId) || 0);
-        if (delta !== 0) {
-          await tx
-            .update(trabajadoresTable)
-            .set({ totalSeguroDescontado: sql`${trabajadoresTable.totalSeguroDescontado} + ${delta}` })
-            .where(eq(trabajadoresTable.id, trabajadorId));
-        }
       }
 
       await tx.delete(cierreDiarioBorradoresTable).where(eq(cierreDiarioBorradoresTable.fecha, fecha));
@@ -151,16 +135,6 @@ router.delete("/:id", async (req, res) => {
     if (ya) { res.status(200).json({ ok: true, yaProcesado: true, recursoId: ya.recursoId }); return; }
 
     await db.transaction(async (tx) => {
-      const [existing] = await tx.select().from(cierreDiarioTable).where(eq(cierreDiarioTable.id, id));
-      if (existing) {
-        const anterior = seguroPorTrabajador(existing.datos);
-        for (const [trabajadorId, valor] of anterior) {
-          await tx
-            .update(trabajadoresTable)
-            .set({ totalSeguroDescontado: sql`${trabajadoresTable.totalSeguroDescontado} - ${valor}` })
-            .where(eq(trabajadoresTable.id, trabajadorId));
-        }
-      }
       await tx.delete(cierreDiarioTable).where(eq(cierreDiarioTable.id, id));
       if (!req.header("x-sync-apply")) await tx.insert(eventosSincronizacionTable).values({ operationId, entidad: "cierre_diario", entidadId: String(id), tipo: "eliminar", metodo: "DELETE", endpoint: `/cierre-diario/${id}`, payload: {}, origen: "local" });
       await tx.insert(operacionesSincronizadasTable).values({ operationId, tipo: "cierre_diario", recursoId: id }).onConflictDoNothing();

@@ -396,6 +396,38 @@ html.light::-webkit-scrollbar-thumb:hover {
   min-width: 0;
 }
 
+@media (max-width: 1023px) {
+  .obra-electronica-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .obra-electronica-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .obra-electronica-table {
+    min-width: 360px;
+  }
+
+  .nomina-report-print {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nomina-report-print .nomina-trabajador > div {
+    min-width: 0 !important;
+  }
+
+  .nomina-report-print .nomina-tensionadas-table {
+    min-width: 300px;
+  }
+
+  .nomina-report-print .nomina-table {
+    min-width: 360px;
+  }
+}
+
 .obra-electronica-resumen {
   grid-column: 1 / -1;
 }
@@ -725,6 +757,15 @@ html.light::-webkit-scrollbar-thumb:hover {
   /* La tabla ya no necesita "desbordarse" — table-layout: fixed garantiza que siempre quepa */
   .print-zone .overflow-x-auto {
     overflow: hidden !important;
+  }
+
+  .ventas-print-table {
+    min-width: 0 !important;
+  }
+
+  .nomina-report-print .overflow-x-auto,
+  .obra-electronica-print-zone .overflow-x-auto {
+    overflow: visible !important;
   }
 
   /* Compras: compactar Marca/Cant. y reservar espacio para Producto/Proveedor. */

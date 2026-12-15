@@ -962,7 +962,7 @@ export default function Inventario() {
                 {previewCompleto.cambios.length === 0 ? (
                   <p className="text-center py-8 text-muted-foreground text-sm">No hay ningún cambio que aplicar — el archivo coincide con lo que ya tienes.</p>
                 ) : (
-                  <div className="border border-border rounded-xl overflow-hidden max-h-[50vh] overflow-y-auto">
+                  <div className="border border-border rounded-xl overflow-auto max-h-[50vh]">
                     <table className="w-full text-sm">
                       <thead className="bg-muted sticky top-0">
                         <tr>
@@ -1297,7 +1297,7 @@ export default function Inventario() {
                 </p>
               </div>
 
-              <div className="max-h-48 overflow-y-auto border border-border rounded-xl">
+              <div className="max-h-48 overflow-auto border border-border rounded-xl">
                 <table className="w-full text-xs">
                   <thead className="bg-muted sticky top-0">
                     <tr>

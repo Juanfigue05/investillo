@@ -223,6 +223,7 @@ export default function ObraElectronica() {
                 return (
                   <section key={nombre} className={`obra-electronica-grupo ${empleadosExcluidos.includes(nombre) ? "print-omit" : ""}`}>
                     <h2 className="bg-amber-400 text-black font-bold text-center py-2">{nombre.toUpperCase()}</h2>
+                    <div className="overflow-x-auto">
                     <table className="w-full obra-electronica-table">
                       <thead><tr><th>FECHA</th><th>NUMERO FACTURA</th><th className="text-center">PLACA / VEHÍCULO</th><th className="text-right">VALOR</th><th className="no-print"></th></tr></thead>
                       <tbody>
@@ -239,11 +240,13 @@ export default function ObraElectronica() {
                       </tbody>
                       <tfoot><tr><td colSpan={3}>TOTAL {nombre.toUpperCase()}</td><td className="text-right">{formatCurrency(totalEmpleado)}</td><td className="no-print"></td></tr></tfoot>
                     </table>
+                    </div>
                   </section>
                 );
               })}
               <section className={`obra-electronica-resumen ${imprimirTotales ? "" : "print-omit"}`}>
                 <h2 className="bg-amber-400 text-black font-bold text-center py-2">TOTALES POR FACTURA / VEHÍCULO</h2>
+                <div className="overflow-x-auto">
                 <table className="w-full obra-electronica-table">
                   <thead><tr><th>NUMERO FACTURA</th><th>PLACA / VEHÍCULO</th><th>TRABAJADORES</th><th className="text-right">TOTAL MANO DE OBRA</th></tr></thead>
                   <tbody>
@@ -255,6 +258,7 @@ export default function ObraElectronica() {
                     </tr>)}
                   </tbody>
                 </table>
+                </div>
                 <table className="w-full obra-electronica-total"><tfoot><tr><td>TOTAL GENERAL DEL MES</td><td className="text-right">{formatCurrency(totalMes)}</td></tr></tfoot></table>
               </section>
             </div>

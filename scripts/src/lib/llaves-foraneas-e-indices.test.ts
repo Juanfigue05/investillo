@@ -33,7 +33,6 @@ const foreignKeys = [
   ["mano_obra_credito_id_fk", "mano_obra"],
   ["mano_obra_venta_id_fk", "mano_obra"],
   ["obra_electronica_trabajador_id_fk", "obra_electronica"],
-  ["pagos_seguro_trabajador_id_fk", "pagos_seguro"],
   ["vehiculos_cliente_cliente_id_fk", "vehiculos_cliente"],
   ["ventas_diarias_credito_abono_id_fk", "ventas_diarias"],
   ["ventas_diarias_mano_obra_id_fk", "ventas_diarias"],
@@ -56,7 +55,6 @@ const indexes = [
   "mano_obra_fecha_idx",
   "historial_precios_producto_id_idx",
   "obra_electronica_trabajador_id_idx",
-  "pagos_seguro_trabajador_id_idx",
   "vehiculos_cliente_cliente_id_idx",
 ] as const;
 

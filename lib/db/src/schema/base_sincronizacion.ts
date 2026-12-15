@@ -10,7 +10,6 @@ export const TABLAS_HUELLA = [
   "ventas_diarias",
   "compras",
   "trabajadores",
-  "pagos_seguro",
   "mano_obra",
   "distribuciones_mano_obra",
   "grupos_trabajo_default",

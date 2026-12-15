@@ -12,7 +12,6 @@ import {
   manoObraTable,
   obraElectronicaTable,
   operacionesSincronizadasTable,
-  pagosSeguroTable,
   productosTable,
   tensionadasTable,
   trabajadoresTable,
@@ -458,45 +457,6 @@ const additionalMutationFixtures: AdditionalFixture[] = [
       };
     },
   },
-  {
-    name: "trabajadores POST pagos-seguro",
-    prepare: async () => {
-      const trabajadorId = await createWorker(marker("WORKER-INSURANCE-POST"));
-      const fecha = "2026-10-30";
-      const monto = "37.25";
-      return {
-        perform: (operation) => request(app)
-          .post(`/api/trabajadores/${trabajadorId}/pagos-seguro`)
-          .set("x-operation-id", operation)
-          .send({ fecha, monto: Number(monto) }),
-        countData: async () => (await db.select().from(pagosSeguroTable)
-          .where(eq(pagosSeguroTable.trabajadorId, trabajadorId)))
-          .filter((pago) => pago.fecha === fecha && pago.monto === monto).length,
-        afterSuccess: 1,
-        afterRollback: 0,
-      };
-    },
-  },
-  {
-    name: "trabajadores DELETE pagos-seguro",
-    prepare: async () => {
-      const trabajadorId = await createWorker(marker("WORKER-INSURANCE-DELETE"));
-      const [payment] = await db.insert(pagosSeguroTable).values({
-        trabajadorId,
-        fecha: "2026-10-30",
-        monto: "37.25",
-      }).returning({ id: pagosSeguroTable.id });
-      return {
-        perform: (operation) => request(app)
-          .delete(`/api/trabajadores/${trabajadorId}/pagos-seguro/${payment.id}`)
-          .set("x-operation-id", operation),
-        countData: async () => (await db.select().from(pagosSeguroTable)
-          .where(eq(pagosSeguroTable.id, payment.id))).length,
-        afterSuccess: 0,
-        afterRollback: 1,
-      };
-    },
-  },
 ];
 
 async function countEvents(operation: string): Promise<number> {
@@ -600,9 +560,6 @@ afterEach(async () => {
   if (workers.length) {
     await db.delete(distribucionesTable).where(
       inArray(distribucionesTable.trabajadorId, workers),
-    );
-    await db.delete(pagosSeguroTable).where(
-      inArray(pagosSeguroTable.trabajadorId, workers),
     );
   }
   if (vehicles.length) {

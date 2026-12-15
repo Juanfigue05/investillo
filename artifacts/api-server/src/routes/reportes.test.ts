@@ -145,11 +145,10 @@ describe("GET /api/reportes/nomina", () => {
     );
   });
 
-  it("aplica el delta correcto al editar cierres históricos sin cálculo de seguro guardado", async () => {
+  it("conserva el descuento de seguro al editar un cierre histórico", async () => {
     const fecha = "2099-10-01";
     const [trabajador] = await db.insert(trabajadoresTable).values({
       nombre: `Trabajador seguro histórico ${Date.now()}`,
-      totalSeguroDescontado: "30000",
     }).returning({ id: trabajadoresTable.id });
     trabajadoresDePrueba.push(trabajador.id);
     await db.insert(cierreDiarioTable).values({
@@ -181,8 +180,11 @@ describe("GET /api/reportes/nomina", () => {
 
     expect(respuesta.status).toBe(200);
     const [actualizado] = await db.select({
-      totalSeguroDescontado: trabajadoresTable.totalSeguroDescontado,
-    }).from(trabajadoresTable).where(eq(trabajadoresTable.id, trabajador.id));
-    expect(Number(actualizado.totalSeguroDescontado)).toBe(40000);
+      datos: cierreDiarioTable.datos,
+      totalPagar: cierreDiarioTable.totalPagar,
+    }).from(cierreDiarioTable).where(eq(cierreDiarioTable.fecha, fecha));
+    const registros = (actualizado.datos as { trabajadores: Array<{ trabajadorId: number; calc: { seguro: number } }> }).trabajadores;
+    expect(registros[0]?.calc.seguro).toBe(40000);
+    expect(actualizado.totalPagar).toBe(60000);
   });
 });

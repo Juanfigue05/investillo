@@ -2,24 +2,13 @@ import "../lib/solo-base-de-pruebas";
 import { afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { db } from "@workspace/db";
-import {
-  cierreDiarioTable,
-  pagosSeguroTable,
-  trabajadoresTable,
-} from "@workspace/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { trabajadoresTable } from "@workspace/db/schema";
+import { inArray } from "drizzle-orm";
 import app from "../app";
 
-const fechaCierre = "2099-10-01";
 const trabajadorIds: number[] = [];
 
 afterEach(async () => {
-  if (trabajadorIds.length > 0) {
-    await db.delete(pagosSeguroTable).where(
-      inArray(pagosSeguroTable.trabajadorId, trabajadorIds),
-    );
-  }
-  await db.delete(cierreDiarioTable).where(eq(cierreDiarioTable.fecha, fechaCierre));
   if (trabajadorIds.length > 0) {
     await db.delete(trabajadoresTable).where(
       inArray(trabajadoresTable.id, trabajadorIds.splice(0)),
@@ -28,44 +17,18 @@ afterEach(async () => {
 });
 
 describe("GET /api/trabajadores", () => {
-  it("reconcilia el saldo desde cierres y pagos sin atribuir seguro a quien no aplica", async () => {
+  it("conserva la configuración de descuento de seguro para Cierre Diario sin exponer seguimiento", async () => {
     const [asegurado, noAsegurado] = await db.insert(trabajadoresTable).values([
       {
         nombre: `Asegurado ${Date.now()}`,
         aplicaSeguro: true,
-        totalSeguroDescontado: "99999",
       },
       {
         nombre: `Sin seguro ${Date.now()}`,
         aplicaSeguro: false,
-        totalSeguroDescontado: "50000",
       },
     ]).returning({ id: trabajadoresTable.id });
     trabajadorIds.push(asegurado.id, noAsegurado.id);
-
-    await db.insert(cierreDiarioTable).values({
-      fecha: fechaCierre,
-      datos: {
-        trabajadores: [
-          {
-            trabajadorId: asegurado.id,
-            seguro: "30",
-            calc: { seguro: 30000, aplicaSeguro: true },
-          },
-          {
-            trabajadorId: String(noAsegurado.id),
-            seguro: "30",
-            calc: { seguro: 0, aplicaSeguro: false },
-          },
-        ],
-      },
-      totalPagar: 0,
-    });
-    await db.insert(pagosSeguroTable).values({
-      trabajadorId: asegurado.id,
-      fecha: fechaCierre,
-      monto: "5000",
-    });
 
     const respuesta = await request(app).get("/api/trabajadores");
 
@@ -73,16 +36,37 @@ describe("GET /api/trabajadores", () => {
     expect(respuesta.body).toEqual(expect.arrayContaining([
       expect.objectContaining({
         id: asegurado.id,
-        seguroTotalDescontado: 30000,
-        seguroTotalPagado: 5000,
-        seguroSaldoPendiente: 25000,
+        aplicaSeguro: true,
       }),
       expect.objectContaining({
         id: noAsegurado.id,
-        seguroTotalDescontado: 0,
-        seguroTotalPagado: 0,
-        seguroSaldoPendiente: 0,
+        aplicaSeguro: false,
       }),
     ]));
+    for (const trabajador of respuesta.body) {
+      expect(trabajador).not.toHaveProperty("seguroTotalDescontado");
+      expect(trabajador).not.toHaveProperty("seguroTotalPagado");
+      expect(trabajador).not.toHaveProperty("seguroSaldoPendiente");
+      expect(trabajador).not.toHaveProperty("fechaProximoPagoSeguro");
+    }
+  });
+});
+
+describe("rutas de seguimiento del seguro", () => {
+  it("ya no expone operaciones de pagos del seguro", async () => {
+    const trabajadorId = 1;
+    const lectura = await request(app).get(
+      `/api/trabajadores/${trabajadorId}/pagos-seguro`,
+    );
+    const creacion = await request(app)
+      .post(`/api/trabajadores/${trabajadorId}/pagos-seguro`)
+      .send({ fecha: "2099-10-01", monto: 1 });
+    const eliminacion = await request(app).delete(
+      `/api/trabajadores/${trabajadorId}/pagos-seguro/1`,
+    );
+
+    expect(lectura.status).toBe(404);
+    expect(creacion.status).toBe(404);
+    expect(eliminacion.status).toBe(404);
   });
 });
