@@ -606,7 +606,7 @@ describe("GET /api/creditos/:id", () => {
     expect(await leerOrden()).toEqual([creditoB.ventaId, creditoA.ventaId]);
 
     const bloqueoReordenamiento = await pool.connect();
-    let solicitudReordenamiento: ReturnType<typeof operarReordenamiento>;
+    let solicitudReordenamiento: Promise<{ status: number }>;
     let falloReordenamiento: unknown;
     await bloqueoReordenamiento.query("BEGIN");
     try {
@@ -616,9 +616,11 @@ describe("GET /api/creditos/:id", () => {
       );
       const operationId = crypto.randomUUID();
       operacionesCreadas.push(operationId);
-      solicitudReordenamiento = operarReordenamiento(
-        [creditoA.ventaId, creditoB.ventaId],
-        operationId,
+      solicitudReordenamiento = Promise.resolve(
+        operarReordenamiento(
+          [creditoA.ventaId, creditoB.ventaId],
+          operationId,
+        ),
       );
       await esperarBloqueoAdvisory();
       await bloqueoReordenamiento.query("COMMIT");
@@ -633,7 +635,7 @@ describe("GET /api/creditos/:id", () => {
     expect(respuestaReordenamiento.status).toBe(200);
 
     const bloqueoGlobal = await pool.connect();
-    let solicitudSinFecha: ReturnType<typeof operarReordenamiento>;
+    let solicitudSinFecha: Promise<{ status: number }>;
     let falloSinFecha: unknown;
     await bloqueoGlobal.query("BEGIN");
     try {
@@ -643,10 +645,12 @@ describe("GET /api/creditos/:id", () => {
       );
       const operationId = crypto.randomUUID();
       operacionesCreadas.push(operationId);
-      solicitudSinFecha = request(app)
-        .put("/api/ventas/reordenar")
-        .set("x-operation-id", operationId)
-        .send({ ids: [creditoB.ventaId, creditoA.ventaId] });
+      solicitudSinFecha = Promise.resolve(
+        request(app)
+          .put("/api/ventas/reordenar")
+          .set("x-operation-id", operationId)
+          .send({ ids: [creditoB.ventaId, creditoA.ventaId] }),
+      );
       await esperarBloqueoAdvisory();
       await bloqueoGlobal.query("COMMIT");
     } catch (error) {
@@ -660,7 +664,7 @@ describe("GET /api/creditos/:id", () => {
     expect(respuestaSinFecha.status).toBe(200);
 
     const bloqueoEdicion = await pool.connect();
-    let solicitudEdicion: ReturnType<ReturnType<typeof request>["put"]>;
+    let solicitudEdicion: Promise<{ status: number }>;
     let falloEdicion: unknown;
     await bloqueoEdicion.query("BEGIN");
     try {
@@ -674,10 +678,12 @@ describe("GET /api/creditos/:id", () => {
       );
       const operationId = crypto.randomUUID();
       operacionesCreadas.push(operationId);
-      solicitudEdicion = request(app)
-        .put(`/api/creditos/${creditoA.id}`)
-        .set("x-operation-id", operationId)
-        .send({ lineas: [creditoA.linea] });
+      solicitudEdicion = Promise.resolve(
+        request(app)
+          .put(`/api/creditos/${creditoA.id}`)
+          .set("x-operation-id", operationId)
+          .send({ lineas: [creditoA.linea] }),
+      );
       await esperarBloqueoAdvisory();
       await bloqueoEdicion.query(
         `UPDATE ventas_diarias
