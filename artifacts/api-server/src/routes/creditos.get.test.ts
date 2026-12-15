@@ -594,7 +594,6 @@ describe("GET /api/creditos/:id", () => {
       request(app)
         .put("/api/ventas/reordenar")
         .set("x-operation-id", operationId)
-        .set("x-sync-apply", "true")
         .send({ ids, fecha });
 
     const reordenamientoInicialId = crypto.randomUUID();
@@ -647,7 +646,6 @@ describe("GET /api/creditos/:id", () => {
       solicitudSinFecha = request(app)
         .put("/api/ventas/reordenar")
         .set("x-operation-id", operationId)
-        .set("x-sync-apply", "true")
         .send({ ids: [creditoB.ventaId, creditoA.ventaId] });
       await esperarBloqueoAdvisory();
       await bloqueoGlobal.query("COMMIT");
@@ -679,7 +677,6 @@ describe("GET /api/creditos/:id", () => {
       solicitudEdicion = request(app)
         .put(`/api/creditos/${creditoA.id}`)
         .set("x-operation-id", operationId)
-        .set("x-sync-apply", "true")
         .send({ lineas: [creditoA.linea] });
       await esperarBloqueoAdvisory();
       await bloqueoEdicion.query(
