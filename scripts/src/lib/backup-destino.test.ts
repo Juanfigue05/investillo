@@ -1,6 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mismoDestinoPostgres, validarDestinoBackup } from "./backup-destino";
+import {
+  evaluarResultadoBackup,
+  mismoDestinoPostgres,
+  validarDestinoBackup,
+} from "./backup-destino";
+
+test("considera válido el respaldo cuando R2 termina y la réplica falla", () => {
+  assert.equal(
+    evaluarResultadoBackup({ local: "completo", replica: "fallido", r2: "completo" }),
+    "parcial",
+  );
+});
+
+test("considera válido el respaldo cuando la réplica termina y R2 falla", () => {
+  assert.equal(
+    evaluarResultadoBackup({ local: "completo", replica: "completo", r2: "fallido" }),
+    "parcial",
+  );
+});
+
+test("falla si ningún destino remoto completa la copia", () => {
+  assert.equal(
+    evaluarResultadoBackup({ local: "completo", replica: "fallido", r2: "omitido" }),
+    "fallido",
+  );
+});
+
+test("falla si el dump local no se completa", () => {
+  assert.equal(
+    evaluarResultadoBackup({ local: "fallido", replica: "completo", r2: "completo" }),
+    "fallido",
+  );
+});
+
+test("completa sin advertencia cuando los destinos configurados terminan", () => {
+  assert.equal(
+    evaluarResultadoBackup({ local: "completo", replica: "omitido", r2: "completo" }),
+    "completo",
+  );
+});
 
 test("reconoce como iguales URLs con credenciales distintas", () => {
   assert.equal(

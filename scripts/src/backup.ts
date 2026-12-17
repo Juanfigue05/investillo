@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { platform } from "node:os";
 import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectCommand } from "@aws-sdk/client-s3";
-import { validarDestinoBackup } from "./lib/backup-destino";
+import {
+  evaluarResultadoBackup,
+  validarDestinoBackup,
+  type EstadoPasoBackup,
+} from "./lib/backup-destino";
 
 const esWindows = platform() === "win32";
 const PG_BIN = process.env.PG_BIN_PATH;
@@ -41,7 +45,6 @@ const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY;
 const R2_BUCKET = process.env.R2_BUCKET;
 
 if (!SOURCE_URL) throw new Error("Falta SOURCE_DATABASE_URL en el .env");
-if (AIVEN_URL) validarDestinoBackup(SOURCE_URL, AIVEN_URL);
 
 const BACKUP_DIR = join(process.cwd(), "backups");
 mkdirSync(BACKUP_DIR, { recursive: true });
@@ -49,7 +52,7 @@ mkdirSync(BACKUP_DIR, { recursive: true });
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const fileName = `investillo_${timestamp}.dump`;
 const filePath = join(BACKUP_DIR, fileName);
-type Paso = { estado: "pendiente" | "completo" | "fallido" | "omitido"; detalle?: string };
+type Paso = { estado: EstadoPasoBackup; detalle?: string };
 const pasos: Record<"local" | "replica" | "r2", Paso> = {
   local: { estado: "pendiente" },
   replica: { estado: "pendiente" },
@@ -70,7 +73,6 @@ try {
   console.log("[1/3] Generando y validando respaldo local desde Aiven...");
   console.log(`Usando pg_dump: ${PG_DUMP}`);
   verificarVersionPostgres(PG_DUMP);
-  verificarVersionPostgres(PG_RESTORE);
   execFileSync(
     PG_DUMP,
     [
@@ -103,6 +105,8 @@ try {
 if (pasos.local.estado === "completo" && AIVEN_URL) {
   console.log("[2/3] Restaurando respaldo en la réplica Supabase...");
   try {
+    validarDestinoBackup(SOURCE_URL, AIVEN_URL);
+    verificarVersionPostgres(PG_RESTORE);
     execFileSync(
       PG_RESTORE,
       [
@@ -170,8 +174,23 @@ informarPaso("Local", pasos.local);
 informarPaso("Réplica", pasos.replica);
 informarPaso("R2", pasos.r2);
 
-if (Object.values(pasos).some((paso) => paso.estado === "fallido")) {
+const resultado = evaluarResultadoBackup({
+  local: pasos.local.estado,
+  replica: pasos.replica.estado,
+  r2: pasos.r2.estado,
+});
+if (resultado === "fallido") {
+  console.error(
+    "Respaldo fallido: no se generó una copia local válida o ningún destino remoto completó su copia.",
+  );
   process.exitCode = 1;
+} else if (resultado === "parcial") {
+  const destinosIncompletos = Object.entries(pasos)
+    .filter(([nombre, paso]) => nombre !== "local" && ["fallido", "pendiente"].includes(paso.estado))
+    .map(([nombre]) => (nombre === "replica" ? "Réplica" : "R2"));
+  console.warn(
+    `Respaldo parcial: ${destinosIncompletos.join(", ")} no completó la copia, pero al menos un destino remoto sí la recibió.`,
+  );
 } else {
   console.log("Respaldo completado sin fallos en los pasos ejecutados.");
 }

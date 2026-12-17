@@ -1335,7 +1335,7 @@ El workflow de verificación diaria se ejecuta desde `main`; no se ejecuta por e
 
 `.github/workflows/backup-automatico.yml` puede ejecutarse manualmente y está programado dos veces al día (14:00 y 01:00 UTC). Ejecuta el respaldo desde `SOURCE_DATABASE_URL` (Aiven), puede restaurar en `AIVEN_DATABASE_URL` (réplica Supabase) y sube a R2 cuando están configurados sus cuatro secretos. El workflow instala PostgreSQL client tools 18. El historial de R2 conserva seis dumps.
 
-Después de cada ejecución, abre el log y confirma por separado los estados **Local**, **Réplica** y **R2**. Una réplica omitida por falta de variables no equivale a un respaldo completo; un fallo en cualquiera de los pasos ejecutados requiere revisión.
+Después de cada ejecución, abre el log y confirma por separado los estados **Local**, **Réplica** y **R2**. Cada destino remoto se intenta de forma independiente: si uno falla, el otro todavía puede completar la copia. El workflow solo falla si no se genera el dump local o si ningún destino remoto termina correctamente; si queda una sola copia remota, finaliza con una advertencia de respaldo parcial para que se revise el destino fallido.
 
 ### Revisión diaria
 

@@ -1,3 +1,21 @@
+export type EstadoPasoBackup = "pendiente" | "completo" | "fallido" | "omitido";
+export type ResultadoBackup = "completo" | "parcial" | "fallido";
+
+export function evaluarResultadoBackup(pasos: {
+  local: EstadoPasoBackup;
+  replica: EstadoPasoBackup;
+  r2: EstadoPasoBackup;
+}): ResultadoBackup {
+  if (pasos.local !== "completo") return "fallido";
+
+  const destinosRemotos = [pasos.replica, pasos.r2];
+  if (!destinosRemotos.includes("completo")) return "fallido";
+  if (destinosRemotos.includes("fallido") || destinosRemotos.includes("pendiente")) {
+    return "parcial";
+  }
+  return "completo";
+}
+
 export function mismoDestinoPostgres(origen: string, destino: string): boolean {
   const urlOrigen = new URL(origen);
   const urlDestino = new URL(destino);
