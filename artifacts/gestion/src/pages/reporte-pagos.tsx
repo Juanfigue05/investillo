@@ -148,12 +148,12 @@ export default function ReportePagos() {
   const mesesDisponibles = useMemo(() => {
     const resultado: string[] = [];
     for (let offset = 11; offset >= 0; offset -= 1) {
-      const fecha = new Date(`${hoy}-01T12:00:00`);
+      const fecha = new Date(`${mesActual}-01T12:00:00`);
       fecha.setMonth(fecha.getMonth() - offset);
       resultado.push(`${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, "0")}`);
     }
     return resultado;
-  }, [hoy]);
+  }, [mesActual]);
   const datosPorMes = useMemo(() => mesesDisponibles.map((mes) => {
     const valores = porMes.find((dato) => dato.mes === mes);
     return { etiqueta: etiquetaMes(mes, true), Efectivo: valores?.efectivo || 0, "Cta. Ernesto": valores?.cuenta_ernesto || 0, "Cta. Olga": valores?.cuenta_olga || 0, "Cta. Juan": valores?.cuenta_juan || 0 };
@@ -236,7 +236,7 @@ export default function ReportePagos() {
             {/* Tabla diaria del mes seleccionado */}
             <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xl">
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
+                <table className="mobile-card-table w-full text-sm text-left">
                   <thead>
                     <tr className="bg-muted text-muted-foreground border-b border-border">
                       <th className="px-4 py-3 font-medium whitespace-nowrap">Fecha</th>
@@ -250,12 +250,12 @@ export default function ReportePagos() {
                   <tbody className="divide-y divide-border">
                     {diasDelMes.map((d) => (
                       <tr key={d.fecha} className="hover:bg-muted/30 transition-colors">
-                        <td className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">{new Date(d.fecha + "T12:00:00").toLocaleDateString("es-CO")}</td>
-                        <td className="px-4 py-2.5 text-right">{d.efectivo > 0 ? formatCurrency(d.efectivo) : "—"}</td>
-                        <td className="px-4 py-2.5 text-right">{d.cuenta_ernesto > 0 ? formatCurrency(d.cuenta_ernesto) : "—"}</td>
-                        <td className="px-4 py-2.5 text-right">{d.cuenta_olga > 0 ? formatCurrency(d.cuenta_olga) : "—"}</td>
-                        <td className="px-4 py-2.5 text-right">{d.cuenta_juan > 0 ? formatCurrency(d.cuenta_juan) : "—"}</td>
-                        <td className="px-4 py-2.5 text-right font-bold text-primary">{formatCurrency(d.total)}</td>
+                        <td data-label="Fecha" className="px-4 py-2.5 text-muted-foreground whitespace-nowrap">{new Date(d.fecha + "T12:00:00").toLocaleDateString("es-CO")}</td>
+                        <td data-label="Efectivo" className="px-4 py-2.5 text-right">{d.efectivo > 0 ? formatCurrency(d.efectivo) : "—"}</td>
+                        <td data-label="Cta. Ernesto" className="px-4 py-2.5 text-right">{d.cuenta_ernesto > 0 ? formatCurrency(d.cuenta_ernesto) : "—"}</td>
+                        <td data-label="Cta. Olga" className="px-4 py-2.5 text-right">{d.cuenta_olga > 0 ? formatCurrency(d.cuenta_olga) : "—"}</td>
+                        <td data-label="Cta. Juan" className="px-4 py-2.5 text-right">{d.cuenta_juan > 0 ? formatCurrency(d.cuenta_juan) : "—"}</td>
+                        <td data-label="Total día" className="px-4 py-2.5 text-right font-bold text-primary">{formatCurrency(d.total)}</td>
                       </tr>
                     ))}
                   </tbody>

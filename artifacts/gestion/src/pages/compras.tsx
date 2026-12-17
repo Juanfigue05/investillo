@@ -1767,7 +1767,7 @@ export default function Compras() {
                                 <div
                                   className={`overflow-x-auto mt-2 bg-card border border-border rounded-2xl ${mesAbierto ? "" : "hidden"} ${claveMes === mesImprimir ? "print:block" : "print:hidden"}`}
                                 >
-                                  <table className="compras-print-table w-full text-sm text-left">
+                                  <table className="compras-print-table mobile-card-table w-full text-sm text-left">
                                     <thead>
                                       <tr className="bg-muted text-muted-foreground border-b border-border">
                                         <th className="px-4 py-3 font-medium whitespace-nowrap">

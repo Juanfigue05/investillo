@@ -213,12 +213,12 @@ export default function Trabajadores() {
 
             <div className="space-y-2">
               {trabajadoresCategoria.map((t: any) => (
-                <article key={t.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
+                <article key={t.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm sm:flex">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 font-bold text-primary">
                     {t.nombre.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-foreground">{t.nombre}</p>
+                    <p className="break-words font-medium text-foreground">{t.nombre}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${t.activo === false ? "bg-muted text-muted-foreground" : "bg-emerald-500/10 text-emerald-500"}`}>
                         {t.activo === false ? "Inactivo" : "Activo"}
@@ -229,7 +229,7 @@ export default function Trabajadores() {
                   <button
                     type="button"
                     onClick={() => setTrabajadorDetalleId(t.id)}
-                    className="rounded-lg border border-primary/30 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10"
+                    className="col-start-1 col-span-2 w-full rounded-lg border border-primary/30 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/10 sm:col-auto sm:w-auto"
                   >
                     Ver detalles
                   </button>
@@ -237,7 +237,7 @@ export default function Trabajadores() {
                     type="button"
                     onClick={() => void cambiarEstadoTrabajador(t.id, t.activo === false)}
                     disabled={cambiandoEstadoId === t.id}
-                    className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                    className="col-start-1 col-span-2 w-full rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 sm:col-auto sm:w-auto"
                   >
                     {cambiandoEstadoId === t.id
                       ? "Guardando..."

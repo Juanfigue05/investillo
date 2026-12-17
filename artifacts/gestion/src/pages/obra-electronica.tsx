@@ -228,11 +228,11 @@ export default function ObraElectronica() {
                       <thead><tr><th>FECHA</th><th>NUMERO FACTURA</th><th className="text-center">PLACA / VEHÍCULO</th><th className="text-right">VALOR</th><th className="no-print"></th></tr></thead>
                       <tbody>
                         {items.map((registro) => <tr key={registro.id}>
-                          <td>{new Date(`${registro.fecha}T12:00:00`).toLocaleDateString("es-CO")}</td>
-                          <td>{registro.numeroFactura || "-"}</td>
-                          <td className="text-center">{registro.vehiculo || "-"}</td>
-                          <td className="text-right">{formatCurrency(registro.valor)}</td>
-                          <td className="no-print text-center whitespace-nowrap">
+                          <td data-label="Fecha">{new Date(`${registro.fecha}T12:00:00`).toLocaleDateString("es-CO")}</td>
+                          <td data-label="Número">{registro.numeroFactura || "-"}</td>
+                          <td data-label="Vehículo" className="text-center">{registro.vehiculo || "-"}</td>
+                          <td data-label="Valor" className="text-right">{formatCurrency(registro.valor)}</td>
+                          <td data-label="Acciones" className="no-print text-center whitespace-nowrap">
                             <button title="Editar" onClick={() => iniciarEdicion(registro)} className="mr-2 text-primary"><Pencil className="inline w-4 h-4" /></button>
                             <button title="Eliminar" onClick={() => eliminar(registro.id)} className="text-destructive"><Trash2 className="inline w-4 h-4" /></button>
                           </td>
@@ -251,10 +251,10 @@ export default function ObraElectronica() {
                   <thead><tr><th>NUMERO FACTURA</th><th>PLACA / VEHÍCULO</th><th>TRABAJADORES</th><th className="text-right">TOTAL MANO DE OBRA</th></tr></thead>
                   <tbody>
                     {totalesPorObra.map((grupo) => <tr key={`${grupo.numeroFactura}-${grupo.vehiculo}`}>
-                      <td>{grupo.numeroFactura || "-"}</td>
-                      <td className="text-center">{grupo.vehiculo || "-"}</td>
-                      <td className="text-center">{grupo.trabajadores.size}</td>
-                      <td className="text-right">{formatCurrency(grupo.valor)}</td>
+                      <td data-label="Número">{grupo.numeroFactura || "-"}</td>
+                      <td data-label="Vehículo" className="text-center">{grupo.vehiculo || "-"}</td>
+                      <td data-label="Trabajadores" className="text-center">{grupo.trabajadores.size}</td>
+                      <td data-label="Total" className="text-right">{formatCurrency(grupo.valor)}</td>
                     </tr>)}
                   </tbody>
                 </table>

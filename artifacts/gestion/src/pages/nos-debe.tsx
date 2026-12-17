@@ -1171,7 +1171,7 @@ export default function NosDebePage() {
                   Productos / Servicios
                 </label>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[500px]">
+                  <table className="mobile-card-table w-full text-sm min-w-[500px]">
                     <thead>
                       <tr className="bg-muted text-muted-foreground border-b border-border text-xs">
                         <th className="px-3 py-2 font-medium">
@@ -1203,7 +1203,7 @@ export default function NosDebePage() {
                             : "Pendiente";
                         return (
                         <tr key={linea.id}>
-                          <td className="px-3 py-2">
+                          <td data-label="Producto / Servicio" className="px-3 py-2">
                             <SearchableSelect
                               opciones={(productos || []).map(
                                 (p): ProductoOpcion => ({
@@ -1248,7 +1248,7 @@ export default function NosDebePage() {
                                 </p>
                               ) : null)}
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="Cantidad" className="px-3 py-2">
                             <input
                               type="number"
                               min="0"
@@ -1264,7 +1264,7 @@ export default function NosDebePage() {
                               className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none text-center"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="P. Compra" className="px-3 py-2">
                             <input
                               type="text"
                               inputMode="decimal"
@@ -1280,7 +1280,7 @@ export default function NosDebePage() {
                               className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="P. Venta" className="px-3 py-2">
                             {(() => {
                               const pv = parseNumberCO(linea.precioVenta);
                               const pc = parseNumberCO(linea.precioCompra);
@@ -1314,13 +1314,13 @@ export default function NosDebePage() {
                               );
                             })()}
                           </td>
-                          <td className="px-3 py-2 text-xs font-bold text-primary">
+                          <td data-label="Total" className="px-3 py-2 text-xs font-bold text-primary">
                             {formatCurrency(
                               (parseFloat(linea.cantidad) || 0) *
                                 parseNumberCO(linea.precioVenta),
                             )}
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="Acciones" className="px-3 py-2">
                             <button
                               type="button"
                               onClick={() => removeLinea(linea.id)}

@@ -39,7 +39,7 @@ export function FloatingNotepad({ topbar, requestsEnabled = true }: { topbar?: b
       exit={{ opacity: 0, y: topbar ? -10 : 20, scale: 0.9 }}
       className={
         topbar
-          ? "absolute right-0 top-full mt-2 w-96 max-w-[calc(100vw-2rem)] bg-card border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col z-50"
+          ? "absolute right-0 top-full mt-2 w-96 max-w-[calc(100vw-2rem)] bg-card border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col z-50 max-sm:fixed max-sm:left-2 max-sm:right-2 max-sm:top-16 max-sm:mt-0 max-sm:w-auto max-sm:max-w-none max-sm:max-h-[calc(100dvh-5rem)] max-sm:z-[100]"
           : "mb-4 w-96 max-w-[calc(100vw-2rem)] bg-card border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col"
       }
       style={{ fontSize: "16.5px" }}
@@ -72,7 +72,7 @@ export function FloatingNotepad({ topbar, requestsEnabled = true }: { topbar?: b
         onChange={(e) => setContent(e.target.value)}
         onBlur={handleSave}
         placeholder="Anota cosas pendientes aquí..."
-        className="w-full h-80 p-4 bg-card text-foreground resize-none focus:outline-none placeholder:text-muted-foreground/40 text-base font-semibold leading-relaxed tracking-wide"
+        className="w-full h-80 p-4 bg-card text-foreground resize-none focus:outline-none placeholder:text-muted-foreground/40 text-base font-semibold leading-relaxed tracking-wide max-sm:h-[min(50dvh,24rem)] max-sm:min-h-0"
         style={{ color: "hsl(var(--foreground))", caretColor: "hsl(var(--primary))" }}
       />
     </motion.div>

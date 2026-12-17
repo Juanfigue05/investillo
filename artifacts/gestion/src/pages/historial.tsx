@@ -276,7 +276,7 @@ export default function Historial() {
                         </div>
                       )}
                       <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
+                        <table className="mobile-card-table w-full text-sm">
                           <thead>
                             <tr className="bg-muted/50 text-muted-foreground border-b border-border">
                               <th className="px-4 py-2.5 font-medium text-left whitespace-nowrap">Ref</th>

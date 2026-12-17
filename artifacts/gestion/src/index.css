@@ -403,12 +403,132 @@ html.light::-webkit-scrollbar-thumb:hover {
 }
 
 @media (max-width: 639px) {
+  @layer base {
+    html {
+      font-size: 16px;
+    }
+  }
+
   .obra-electronica-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .obra-electronica-table {
-    min-width: 360px;
+    min-width: 0;
+  }
+
+  .obra-electronica-table,
+  .obra-electronica-table tbody,
+  .obra-electronica-table tfoot,
+  .obra-electronica-table tr {
+    display: block;
+    width: 100%;
+  }
+
+  .obra-electronica-table thead {
+    display: none;
+  }
+
+  .obra-electronica-table tbody tr,
+  .obra-electronica-table tfoot tr {
+    margin-bottom: 0.5rem;
+    overflow: hidden;
+    border: 1px solid #f59e0b;
+    border-radius: 0.5rem;
+  }
+
+  .obra-electronica-table td {
+    display: flex;
+    width: 100% !important;
+    min-width: 0;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.65rem;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    text-align: right !important;
+  }
+
+  .obra-electronica-table td::before {
+    flex: 0 0 42%;
+    color: hsl(var(--muted-foreground));
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-align: left;
+    content: attr(data-label);
+  }
+
+  .obra-electronica-table tfoot td[colspan] {
+    display: none;
+  }
+
+  .obra-electronica-table .no-print {
+    justify-content: flex-end;
+  }
+
+  .mobile-card-table {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+  }
+
+  .mobile-card-table thead {
+    display: none;
+  }
+
+  .mobile-card-table tbody,
+  .mobile-card-table tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .mobile-card-table tbody tr,
+  .mobile-card-table tfoot tr {
+    display: block;
+    width: 100%;
+    margin-bottom: 0.6rem;
+    overflow: hidden;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.75rem;
+    background: hsl(var(--card));
+  }
+
+  .mobile-card-table td {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.75rem;
+    overflow-wrap: anywhere;
+    text-align: right;
+  }
+
+  .mobile-card-table td::before {
+    flex: 0 0 38%;
+    color: hsl(var(--muted-foreground));
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-align: left;
+    content: attr(data-label);
+  }
+
+  .mobile-card-table td:not([data-label])::before,
+  .mobile-card-table td:empty {
+    display: none;
+  }
+
+  .inventory-mobile-table td:nth-child(2) {
+    font-weight: 600;
+  }
+
+  .mobile-card-table .mobile-card-empty {
+    display: block;
+  }
+
+  .mobile-card-table .mobile-card-empty::before {
+    content: none;
   }
 
   .nomina-report-print {

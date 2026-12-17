@@ -531,8 +531,8 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
               initial={{ opacity: 0, y: -10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              className="absolute right-0 top-full mt-2 w-[min(960px,calc(100vw-2rem))] bg-card border border-border shadow-2xl rounded-2xl flex flex-col z-50"
-              style={{ maxHeight: "min(600px, calc(100vh - 120px))" }}
+              className="absolute right-0 top-full mt-2 w-[min(960px,calc(100vw-2rem))] bg-card border border-border shadow-2xl rounded-2xl flex flex-col z-50 max-sm:fixed max-sm:left-2 max-sm:right-2 max-sm:top-16 max-sm:mt-0 max-sm:w-auto max-sm:max-w-none max-sm:max-h-[calc(100dvh-5rem)] max-sm:z-[100]"
+              style={{ maxHeight: "min(600px, calc(100dvh - 5rem))" }}
             >
               {panelContent}
             </motion.div>

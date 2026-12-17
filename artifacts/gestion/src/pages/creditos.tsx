@@ -88,7 +88,7 @@ function FilaCreditoSortable({ credito }: { credito: Credito }) {
 
   return (
     <tr ref={setNodeRef} style={style} className="border-b border-border">
-      <td className="whitespace-nowrap p-2">
+      <td data-label="Fecha" className="whitespace-nowrap p-2">
         <span className="inline-flex items-center gap-2">
           <button
             type="button"
@@ -102,16 +102,16 @@ function FilaCreditoSortable({ credito }: { credito: Credito }) {
           {new Date(`${String(credito.fechaFactura).slice(0, 10)}T12:00:00`).toLocaleDateString("es-CO")}
         </span>
       </td>
-      <td className="p-2">{credito.placaVehiculo || "—"}</td>
-      <td className="p-2">{credito.nombreCliente}</td>
-      <td className="p-2">{formatTelefono(credito.telefonoCliente) || "—"}</td>
-      <td className="p-2">{credito.concepto || "—"}</td>
-      <td className="whitespace-nowrap p-2 text-right">$ {credito.valorCredito.toLocaleString("es-CO")}</td>
-      <td className="whitespace-nowrap p-2 text-right">
+      <td data-label="Vehículo" className="p-2">{credito.placaVehiculo || "—"}</td>
+      <td data-label="Cliente" className="p-2">{credito.nombreCliente}</td>
+      <td data-label="Teléfono" className="p-2">{formatTelefono(credito.telefonoCliente) || "—"}</td>
+      <td data-label="Factura" className="p-2">{credito.concepto || "—"}</td>
+      <td data-label="Total deuda" className="whitespace-nowrap p-2 text-right">$ {credito.valorCredito.toLocaleString("es-CO")}</td>
+      <td data-label="Abono" className="whitespace-nowrap p-2 text-right">
         {credito.valorAbonado > 0 ? `$ ${credito.valorAbonado.toLocaleString("es-CO")}` : "—"}
       </td>
-      <td className="whitespace-nowrap p-2">{fechaAbono}</td>
-      <td className="whitespace-nowrap p-2 text-right">$ {credito.valorRestante.toLocaleString("es-CO")}</td>
+      <td data-label="Fecha abono" className="whitespace-nowrap p-2">{fechaAbono}</td>
+      <td data-label="Restante" className="whitespace-nowrap p-2 text-right">$ {credito.valorRestante.toLocaleString("es-CO")}</td>
     </tr>
   );
 }
@@ -1250,7 +1250,7 @@ export default function Creditos() {
                 Imprimir
               </button>
               {printMenu && (
-                <div className="absolute right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-2xl overflow-hidden w-52">
+                <div className="absolute left-0 top-full mt-1 z-50 w-[min(13rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-card shadow-2xl sm:left-auto sm:right-0">
                   <button
                     onClick={() => handlePrintWithOrientation("portrait")}
                     className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted text-sm text-left transition-colors"
@@ -1305,7 +1305,7 @@ export default function Creditos() {
             onDragEnd={handleReordenarCreditos}
           >
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1120px] text-sm">
+              <table className="mobile-card-table w-full min-w-[1120px] text-sm">
                 <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="p-2">Fecha</th>
@@ -1647,7 +1647,7 @@ export default function Creditos() {
                   Productos
                 </label>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm min-w-[560px]">
+                  <table className="mobile-card-table w-full text-sm min-w-[560px]">
                     <thead>
                       <tr className="bg-muted text-muted-foreground border-b border-border text-xs">
                         <th className="px-3 py-2 font-medium">Producto</th>
@@ -1681,7 +1681,7 @@ export default function Creditos() {
                             : "Pendiente";
                         return (
                         <tr key={linea.id}>
-                          <td className="px-3 py-2">
+                          <td data-label="Producto" className="px-3 py-2">
                             {tieneAbonosLinea ? (
                               <div className="font-medium text-foreground">{linea.productoNombre}</div>
                             ) : (
@@ -1730,7 +1730,7 @@ export default function Creditos() {
                                 </p>
                               ) : null)}
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="Cantidad" className="px-3 py-2">
                             <input
                               type="number"
                               min="0"
@@ -1741,7 +1741,7 @@ export default function Creditos() {
                               className="w-full bg-background border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none text-center disabled:opacity-60"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="P. Compra" className="px-3 py-2">
                             <input
                               type="text"
                               inputMode="decimal"
@@ -1759,7 +1759,7 @@ export default function Creditos() {
                               placeholder="P.Compra"
                             />
                           </td>
-                          <td className="px-3 py-2">
+                          <td data-label="P. Venta" className="px-3 py-2">
                             {(() => {
                               const pv = precioVentaActual;
                               const pc = parseNumberCO(linea.precioCompra);
@@ -1793,19 +1793,19 @@ export default function Creditos() {
                               );
                             })()}
                           </td>
-                          <td className="px-3 py-2 text-xs font-bold text-primary">
+                          <td data-label="Total" className="px-3 py-2 text-xs font-bold text-primary">
                             {formatCurrency(
                               totalLineaActual,
                             )}
                           </td>
                           {showSaldoPorLinea && (
-                            <td className="px-3 py-2 text-xs font-semibold text-amber-500">
+                            <td data-label="Saldo" className="px-3 py-2 text-xs font-semibold text-amber-500">
                               {(() => {
                                 return formatCurrency(Math.max(0, totalLineaActual - abonadoLinea));
                               })()}
                             </td>
                           )}
-                          <td className="px-3 py-2">
+                          <td data-label="Acciones" className="px-3 py-2">
                             <button
                               type="button"
                               onClick={() => removeLinea(linea.id)}

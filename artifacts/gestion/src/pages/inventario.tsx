@@ -1901,7 +1901,7 @@ export default function Inventario() {
               {/* Table */}
               <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xl shadow-black/10">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs lg:text-sm">
+                  <table className="mobile-card-table inventory-mobile-table w-full text-left border-collapse text-xs lg:text-sm">
                     <thead>
                       <tr className="bg-muted text-muted-foreground border-b border-border">
                         <th
@@ -2011,7 +2011,7 @@ export default function Inventario() {
                         <tr>
                           <td
                             colSpan={10}
-                            className="px-6 py-8 text-center text-muted-foreground"
+                            className="mobile-card-empty px-6 py-8 text-center text-muted-foreground"
                           >
                             Cargando inventario...
                           </td>
@@ -2020,7 +2020,7 @@ export default function Inventario() {
                         <tr>
                           <td
                             colSpan={10}
-                            className="px-6 py-8 text-center text-muted-foreground"
+                            className="mobile-card-empty px-6 py-8 text-center text-muted-foreground"
                           >
                             No se encontraron productos.
                           </td>
@@ -2031,16 +2031,16 @@ export default function Inventario() {
                             key={prod.id}
                             className="hover:bg-muted/50 transition-colors group"
                           >
-                            <td className="px-3 py-3 text-foreground font-mono text-xs">
+                            <td data-label="Código" className="px-3 py-3 text-foreground font-mono text-xs">
                               {prod.codigo}
                             </td>
-                            <td className="w-[30%] max-w-[420px] truncate px-3 py-3 font-medium text-foreground">
+                            <td data-label="Producto" className="w-[30%] max-w-[420px] px-3 py-3 font-medium text-foreground">
                               {prod.nombre}
                             </td>
-                            <td className="px-3 py-3 text-muted-foreground">
+                            <td data-label="Marca" className="px-3 py-3 text-muted-foreground">
                               {prod.marca || "—"}
                             </td>
-                            <td className="px-3 py-3">
+                            <td data-label="Stock" className="px-3 py-3">
                               <div className="flex items-center gap-1.5">
                                 <span
                                   className={
@@ -2068,7 +2068,7 @@ export default function Inventario() {
                                 </span>
                               </div>
                             </td>
-                            <td className="px-3 py-3 text-muted-foreground">
+                            <td data-label="Tipo" className="px-3 py-3 text-muted-foreground">
                               {(prod as any).tipo || "—"}
                               {(prod as any).activo === false && (
                                 <span className="ml-2 rounded-full bg-slate-500/15 px-1.5 py-0.5 text-[10px] text-slate-400">
@@ -2077,21 +2077,22 @@ export default function Inventario() {
                               )}
                             </td>
                             <td
+                              data-label="Referencia"
                               className="px-3 py-3 text-muted-foreground text-xs max-w-[120px] truncate"
                               title={prod.referencia || ""}
                             >
                               {prod.referencia || "—"}
                             </td>
-                            <td className="px-3 py-3 text-muted-foreground">
+                            <td data-label="P. Compra" className="px-3 py-3 text-muted-foreground">
                               {formatCurrencyDecimal(prod.precioCompra)}
                             </td>
-                            <td className="px-3 py-3 text-muted-foreground">
+                            <td data-label="P. Venta s/IVA" className="px-3 py-3 text-muted-foreground">
                               {formatCurrencyDecimal(prod.precioVentaSinIva)}
                             </td>
-                            <td className="px-3 py-3 text-primary font-bold">
+                            <td data-label="P. Venta c/IVA" className="px-3 py-3 text-primary font-bold">
                               {formatCurrencyDecimal(prod.precioVentaConIva)}
                             </td>
-                            <td className="w-[10%] px-3 py-3 text-right">
+                            <td data-label="Acciones" className="w-[10%] px-3 py-3 text-right">
                               {(prod as any)._pendiente ? (
                                 <span
                                   className="text-[10px] text-amber-400 font-medium whitespace-nowrap"
@@ -2131,7 +2132,7 @@ export default function Inventario() {
                         <tr>
                           <td
                             colSpan={8}
-                            className="px-3 py-2 text-xs text-muted-foreground text-right"
+                            className="mobile-card-empty px-3 py-2 text-xs text-muted-foreground text-right"
                           >
                             Mostrando {(currentPage - 1) * pageSize + 1}–
                             {Math.min(
