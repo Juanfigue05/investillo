@@ -826,7 +826,10 @@ describe("referencias de respuesta en filas secundarias", () => {
         .send({
           valorCredito: 200,
           valorAbonado: linea.valorAbonado,
-          lineas: [linea, lineaNueva].map((lineaEditada) => ({
+          lineas: [linea, {
+            ...lineaNueva,
+            productoNombre: `${lineaNueva.productoNombre} actualizado`,
+          }].map((lineaEditada) => ({
             id: lineaEditada.id,
             productoNombre: lineaEditada.productoNombre,
             cantidad: lineaEditada.cantidad,

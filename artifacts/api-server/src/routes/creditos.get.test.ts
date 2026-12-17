@@ -557,13 +557,22 @@ describe("GET /api/creditos/:id", () => {
           valorAbonado: 25,
           abonoInicialFecha: fecha,
           abonoInicialVentaFecha: fecha,
-          lineas: [{
-            productoNombre: `Producto Test Orden ${sufijo}`,
-            cantidad: 1,
-            precioVenta: 100,
-            precioCompra: 0,
-            valorAbonado: 25,
-          }],
+          lineas: [
+            {
+              productoNombre: `Producto Test Orden ${sufijo}`,
+              cantidad: 1,
+              precioVenta: 50,
+              precioCompra: 0,
+              valorAbonado: 25,
+            },
+            {
+              productoNombre: `Producto Pendiente Test Orden ${sufijo}`,
+              cantidad: 1,
+              precioVenta: 50,
+              precioCompra: 0,
+              valorAbonado: 0,
+            },
+          ],
         });
 
       expect(creado.status).toBe(201);
@@ -572,7 +581,7 @@ describe("GET /api/creditos/:id", () => {
       expect(ventaId).toBeTypeOf("number");
       return {
         id: creado.body.id as number,
-        linea: creado.body.lineas[0] as Record<string, unknown>,
+        lineas: creado.body.lineas as Array<Record<string, unknown>>,
         ventaId: ventaId!,
       };
     };
@@ -682,7 +691,14 @@ describe("GET /api/creditos/:id", () => {
         request(app)
           .put(`/api/creditos/${creditoA.id}`)
           .set("x-operation-id", operationId)
-          .send({ lineas: [creditoA.linea] }),
+          .send({
+            lineas: creditoA.lineas.map((linea, index) => ({
+              ...linea,
+              ...(index === 1
+                ? { productoNombre: `${String(linea.productoNombre)} actualizado` }
+                : {}),
+            })),
+          }),
       );
       await esperarBloqueoAdvisory();
       await bloqueoEdicion.query(
