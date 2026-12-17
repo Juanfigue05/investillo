@@ -16,7 +16,11 @@ import {
 import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { fechaHoyColombia } from "../lib/fecha";
 import { esLineaManoObra } from "../lib/conceptos-mano-obra";
-import { validarLineasPagadas } from "../lib/credito-lineas-edicion";
+import {
+  lineasCreditoSinCambios,
+  validarLineasPagadas,
+} from "../lib/credito-lineas-edicion";
+import { distribucionTrabajadoresSinCambios } from "../lib/mano-obra-distribucion";
 import {
   claveBloqueoGlobalOrdenVentas,
   claveBloqueoOrdenVentas,
@@ -298,6 +302,21 @@ async function syncManoObraCredito(
     return null;
   }
 
+  const conceptoCredito = `${credito.tipo === "nosdebe" ? "Nos Debe" : credito.concepto || "Crédito"} — ${credito.nombreCliente}`;
+  const descripcion = input.tipoServicio
+    ? `${input.tipoServicio} — ${conceptoCredito}`
+    : conceptoCredito;
+  const distribucionCabeceraSinCambios = Boolean(
+    existing
+    && existing.fecha === credito.fechaFactura
+    && Math.round(toNum(existing.valorTotal) * 100) === Math.round(valor * 100)
+    && existing.tipoServicio === (input.tipoServicio ?? existing.tipoServicio)
+    && existing.descripcion === descripcion,
+  );
+  if (existing && distribucionCabeceraSinCambios && !input.trabajadores?.length) {
+    return existing.id;
+  }
+
   // Construir nuevas distribuciones
   let nuevas: { trabajadorId: number; trabajadorNombre: string; valor: number }[] = [];
   if (input.trabajadores && input.trabajadores.length > 0) {
@@ -330,6 +349,19 @@ async function syncManoObraCredito(
         valor: i === n - 1 ? base + resto : base,
       }));
     }
+    if (existing && distribucionCabeceraSinCambios) {
+      const distribucionesExistentes = await tx
+        .select({
+          trabajadorId: distribucionesTable.trabajadorId,
+          trabajadorNombre: distribucionesTable.trabajadorNombre,
+          valor: distribucionesTable.valor,
+        })
+        .from(distribucionesTable)
+        .where(eq(distribucionesTable.manoObraId, existing.id));
+      if (distribucionTrabajadoresSinCambios(distribucionesExistentes, nuevas)) {
+        return existing.id;
+      }
+    }
     if (existing) await revertir(existing.id);
   } else if (existing) {
     // Sin trabajadores explícitos → reescalar las distribuciones existentes al nuevo valor
@@ -347,11 +379,6 @@ async function syncManoObraCredito(
     // Nueva mano de obra sin trabajadores → no se puede distribuir
     throw new Error("Selecciona los trabajadores para la mano de obra");
   }
-
-  const conceptoCredito = `${credito.tipo === "nosdebe" ? "Nos Debe" : credito.concepto || "Crédito"} — ${credito.nombreCliente}`;
-  const descripcion = input.tipoServicio
-    ? `${input.tipoServicio} — ${conceptoCredito}`
-    : conceptoCredito;
 
   let moId: number;
   if (existing) {
@@ -1261,67 +1288,80 @@ router.put("/:id", async (req, res) => {
       if (!estadoPagos) throw new Error("No se validó el historial de pagos");
       const oldLineas = estadoPagos.lineas;
       const idsLineasExistentes = new Set(oldLineas.map((linea) => linea.id));
+      const cambiaReglaDeInventario = fechaFactura !== undefined
+        && debeDescontarInventarioCredito(fechaFactura)
+          !== debeDescontarInventarioCredito(creditoActual.fechaFactura);
+      const requiereActualizarLineas = cambiaReglaDeInventario
+        || !lineasCreditoSinCambios(lineas, oldLineas);
 
-      for (const linea of oldLineas) {
-        await restaurarStockLineaCredito(tx, linea, creditoActual.fechaFactura);
-      }
+      if (requiereActualizarLineas) {
+        for (const linea of oldLineas) {
+          await restaurarStockLineaCredito(tx, linea, creditoActual.fechaFactura);
+        }
 
-      const keepIds = lineas
-        .map((linea) => linea.id)
-        .filter((lineaId): lineaId is number => typeof lineaId === "number");
-      if (keepIds.length > 0) {
-        await tx
-          .delete(creditoLineasTable)
-          .where(and(eq(creditoLineasTable.creditoId, id), notInArray(creditoLineasTable.id, keepIds)));
-      } else {
-        await tx.delete(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id));
-      }
-      for (const linea of lineas) {
-        const values = {
-          creditoId: id,
-          productoId: linea.productoId || null,
-          cantidad: String(parseFloat(String(linea.cantidad))),
-          productoNombre: linea.productoNombre,
-          productoCodigo: linea.productoCodigo || null,
-          productoMarca: linea.productoMarca || null,
-          precioVenta: String(parseFloat(String(linea.precioVenta))),
-          precioCompra: String(parseFloat(String(linea.precioCompra ?? 0))),
-          valorAbonado: String(parseFloat(String(linea.valorAbonado || 0))),
-          cantidadLocalDescontada: "0",
-          cantidadBodegaDescontada: "0",
-        };
-        if (linea.id) {
+        const keepIds = lineas
+          .map((linea) => linea.id)
+          .filter((lineaId): lineaId is number => typeof lineaId === "number");
+        if (keepIds.length > 0) {
           await tx
-            .update(creditoLineasTable)
-            .set(values)
-            .where(and(eq(creditoLineasTable.id, linea.id), eq(creditoLineasTable.creditoId, id)));
+            .delete(creditoLineasTable)
+            .where(and(eq(creditoLineasTable.creditoId, id), notInArray(creditoLineasTable.id, keepIds)));
         } else {
-          await tx.insert(creditoLineasTable).values(values);
+          await tx.delete(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id));
+        }
+        for (const linea of lineas) {
+          const values = {
+            creditoId: id,
+            productoId: linea.productoId || null,
+            cantidad: String(parseFloat(String(linea.cantidad))),
+            productoNombre: linea.productoNombre,
+            productoCodigo: linea.productoCodigo || null,
+            productoMarca: linea.productoMarca || null,
+            precioVenta: String(parseFloat(String(linea.precioVenta))),
+            precioCompra: String(parseFloat(String(linea.precioCompra ?? 0))),
+            valorAbonado: String(parseFloat(String(linea.valorAbonado || 0))),
+            cantidadLocalDescontada: "0",
+            cantidadBodegaDescontada: "0",
+          };
+          if (linea.id) {
+            await tx
+              .update(creditoLineasTable)
+              .set(values)
+              .where(and(eq(creditoLineasTable.id, linea.id), eq(creditoLineasTable.creditoId, id)));
+          } else {
+            await tx.insert(creditoLineasTable).values(values);
+          }
+        }
+
+        const nuevasLineas = await tx.select().from(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id)).orderBy(asc(creditoLineasTable.id));
+        referenciasLineasNuevas = nuevasLineas.flatMap((linea, index) =>
+          idsLineasExistentes.has(linea.id)
+            ? []
+            : [{
+                campo: `lineas.${index}.id`,
+                entidad: "credito_linea",
+                valorLocal: String(linea.id),
+              }],
+        );
+        for (const linea of nuevasLineas) {
+          if (!linea.productoId || !debeDescontarInventarioCredito(fechaFactura ?? creditoActual.fechaFactura)) continue;
+          const distribucion = await descontarStockCredito(tx, linea.productoId, toNum(linea.cantidad));
+          await tx.update(creditoLineasTable).set({
+            cantidadLocalDescontada: String(distribucion.cantidadLocal),
+            cantidadBodegaDescontada: String(distribucion.cantidadBodega),
+          }).where(eq(creditoLineasTable.id, linea.id));
         }
       }
 
-      const nuevasLineas = await tx.select().from(creditoLineasTable).where(eq(creditoLineasTable.creditoId, id)).orderBy(asc(creditoLineasTable.id));
-      referenciasLineasNuevas = nuevasLineas.flatMap((linea, index) =>
-        idsLineasExistentes.has(linea.id)
-          ? []
-          : [{
-              campo: `lineas.${index}.id`,
-              entidad: "credito_linea",
-              valorLocal: String(linea.id),
-            }],
-      );
-      for (const linea of nuevasLineas) {
-        if (!linea.productoId || !debeDescontarInventarioCredito(fechaFactura ?? creditoActual.fechaFactura)) continue;
-        const distribucion = await descontarStockCredito(tx, linea.productoId, toNum(linea.cantidad));
-        await tx.update(creditoLineasTable).set({
-          cantidadLocalDescontada: String(distribucion.cantidadLocal),
-          cantidadBodegaDescontada: String(distribucion.cantidadBodega),
-        }).where(eq(creditoLineasTable.id, linea.id));
+      const cambiaReferenciaVentas = (tipo !== undefined && tipo !== creditoActual.tipo)
+        || (concepto !== undefined && concepto !== creditoActual.concepto)
+        || (nombreCliente !== undefined && nombreCliente !== creditoActual.nombreCliente)
+        || (fechaFactura !== undefined && fechaFactura !== creditoActual.fechaFactura);
+      if (requiereActualizarLineas || cambiaReferenciaVentas) {
+        // La distribución de abonos puede cambiar al editar las líneas o el total.
+        // Reconstruir las filas evita que Ventas Diarias conserve el estado anterior.
+        ventasGeneradas = await rebuildVentasCredito(tx, updated);
       }
-
-      // La distribución de abonos puede cambiar al editar las líneas o el total.
-      // Reconstruir las filas evita que Ventas Diarias conserve el estado anterior.
-      ventasGeneradas = await rebuildVentasCredito(tx, updated);
     } else if (fechaFactura !== undefined
       && debeDescontarInventarioCredito(creditoActual.fechaFactura)
         !== debeDescontarInventarioCredito(fechaFactura)) {

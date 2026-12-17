@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  lineasCreditoSinCambios,
   validarLineasPagadas,
   type LineaCreditoEditada,
   type LineaCreditoPersistida,
@@ -33,6 +34,22 @@ function editar(cambios: Partial<LineaCreditoEditada> = {}): LineaCreditoEditada
 }
 
 describe("validación de líneas pagadas de créditos", () => {
+  it("reconoce líneas sin cambios aunque cambie el formato numérico de entrada", () => {
+    expect(lineasCreditoSinCambios([editar()], [original])).toBe(true);
+    expect(
+      lineasCreditoSinCambios(
+        [editar({ precioVenta: 15000.004, precioCompra: 9000.004 })],
+        [original],
+      ),
+    ).toBe(true);
+  });
+
+  it("detecta cambios, líneas nuevas y líneas repetidas", () => {
+    expect(lineasCreditoSinCambios([editar({ cantidad: 2 })], [original])).toBe(false);
+    expect(lineasCreditoSinCambios([editar(), { ...editar(), id: undefined }], [original])).toBe(false);
+    expect(lineasCreditoSinCambios([editar(), editar()], [original])).toBe(false);
+  });
+
   it("permite cambiar cantidad y precio de una línea parcial si el total no baja del abono", () => {
     expect(validarLineasPagadas([editar({ cantidad: 2, precioVenta: 7000 })], [original])).toBeUndefined();
   });

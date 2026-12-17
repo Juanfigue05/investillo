@@ -37,6 +37,37 @@ function mismoValor(left: unknown, right: unknown): boolean {
   return normalizar(left) === normalizar(right);
 }
 
+export function lineasCreditoSinCambios(
+  editadas: LineaCreditoEditada[],
+  existentes: LineaCreditoPersistida[],
+): boolean {
+  if (editadas.length !== existentes.length) return false;
+
+  const existentesPorId = new Map(existentes.map((linea) => [linea.id, linea]));
+  const idsEditados = new Set<number>();
+
+  return editadas.every((editada) => {
+    const id = Number.isSafeInteger(editada.id) && Number(editada.id) > 0
+      ? Number(editada.id)
+      : undefined;
+    if (id === undefined || idsEditados.has(id)) return false;
+    idsEditados.add(id);
+
+    const original = existentesPorId.get(id);
+    return Boolean(
+      original
+      && (editada.productoId ?? null) === (original.productoId ?? null)
+      && editada.cantidad === Number(original.cantidad)
+      && editada.productoNombre === original.productoNombre
+      && mismoValor(editada.productoCodigo, original.productoCodigo)
+      && mismoValor(editada.productoMarca, original.productoMarca)
+      && centavos(editada.precioVenta) === centavos(original.precioVenta)
+      && centavos(editada.precioCompra ?? 0) === centavos(original.precioCompra)
+      && centavos(editada.valorAbonado ?? 0) === centavos(original.valorAbonado)
+    );
+  });
+}
+
 export function validarLineasPagadas(
   lineas: LineaCreditoEditada[],
   existentes: LineaCreditoPersistida[],

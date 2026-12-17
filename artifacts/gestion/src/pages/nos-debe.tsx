@@ -1187,7 +1187,21 @@ export default function NosDebePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {lineas.map((linea) => (
+                      {lineas.map((linea) => {
+                        const cantidadActual = parseFloat(linea.cantidad) || 0;
+                        const totalLineaActual =
+                          cantidadActual * parseNumberCO(linea.precioVenta);
+                        const abonadoLinea = linea.valorAbonado ?? 0;
+                        const tieneAbonosLinea = abonadoLinea > 0;
+                        const lineaPagada =
+                          tieneAbonosLinea &&
+                          abonadoLinea >= totalLineaActual - 0.01;
+                        const etiquetaPago = lineaPagada
+                          ? "Pagado"
+                          : tieneAbonosLinea
+                            ? "Abono parcial"
+                            : "Pendiente";
+                        return (
                         <tr key={linea.id}>
                           <td className="px-3 py-2">
                             <SearchableSelect
@@ -1214,6 +1228,11 @@ export default function NosDebePage() {
                               placeholder="Buscar producto..."
                               recentKey="nos-debe-productos-recientes"
                             />
+                            {linea.valorAbonado !== undefined && (
+                              <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ${lineaPagada ? "bg-emerald-500/10 text-emerald-500" : tieneAbonosLinea ? "bg-amber-500/10 text-amber-500" : "bg-muted text-muted-foreground"}`}>
+                                {etiquetaPago}
+                              </span>
+                            )}
                             {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none" />}
                             {linea.stockActual !== null &&
                               linea.stockActual !== undefined &&
@@ -1312,7 +1331,8 @@ export default function NosDebePage() {
                             </button>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                     <tfoot className="border-t border-border bg-muted/30">
                       <tr>
@@ -1643,6 +1663,30 @@ export default function NosDebePage() {
                         </div>
                       </div>
 
+                      {c.lineas.length > 0 && (
+                        <div className="mt-3 bg-background rounded-lg border border-border/50 p-2.5 space-y-1">
+                          {c.lineas.map((l: any) => (
+                            <div
+                              key={l.id}
+                              className="flex items-center justify-between text-xs gap-2"
+                            >
+                              <span className="truncate text-foreground">
+                                {l.cantidad} × {l.productoNombre}
+                              </span>
+                              <span
+                                className={`shrink-0 ${l.valorRestante <= 0 ? "text-green-500" : l.valorAbonado > 0 ? "text-amber-500" : "text-muted-foreground"}`}
+                              >
+                                {l.valorRestante <= 0
+                                  ? "✓ Pagado"
+                                  : l.valorAbonado > 0
+                                    ? `Abono parcial · ${formatCurrency(l.valorRestante)}`
+                                    : `Pendiente · ${formatCurrency(l.valorRestante)}`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Payment history */}
                       {c.abonos && c.abonos.length > 0 && (
                         <div className="mt-3">
@@ -1926,6 +1970,29 @@ export default function NosDebePage() {
                       )}
                     </div>
                   </div>
+                  {c.lineas.length > 0 && (
+                    <div className="mt-1 bg-background rounded-lg border border-border/50 p-2.5 space-y-1">
+                      {c.lineas.map((l: any) => (
+                        <div
+                          key={l.id}
+                          className="flex items-center justify-between text-xs gap-2"
+                        >
+                          <span className="truncate text-foreground">
+                            {l.cantidad} × {l.productoNombre}
+                          </span>
+                          <span
+                            className={`shrink-0 ${l.valorRestante <= 0 ? "text-green-500" : l.valorAbonado > 0 ? "text-amber-500" : "text-muted-foreground"}`}
+                          >
+                            {l.valorRestante <= 0
+                              ? "✓ Pagado"
+                              : l.valorAbonado > 0
+                                ? `Abono parcial · ${formatCurrency(l.valorRestante)}`
+                                : `Pendiente · ${formatCurrency(l.valorRestante)}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {c.abonos && c.abonos.length > 0 && (
                     <div className="mt-1">
                       <button

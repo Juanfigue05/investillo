@@ -737,4 +737,91 @@ describe("GET /api/creditos/:id", () => {
     const persistido = await request(app).get(`/api/creditos/${creado.body.id}`);
     expect(persistido.body.valorAbonado).toBe(60);
   });
+
+  it("conserva el orden de Ventas Diarias al editar las líneas de un registro Nos Debe", async () => {
+    const fecha = new Date().toISOString().slice(0, 10);
+    const crearNosDebeConAbono = async (sufijo: string) => {
+      const creado = await request(app)
+        .post("/api/creditos")
+        .send({
+          tipo: "nosdebe",
+          fechaFactura: fecha,
+          nombreCliente: `Cliente Test Orden Nos Debe ${sufijo}`,
+          valorCredito: 200,
+          valorAbonado: 25,
+          abonoInicialFecha: fecha,
+          abonoInicialVentaFecha: fecha,
+          lineas: [
+            {
+              productoNombre: `Producto pagado ${sufijo}`,
+              cantidad: 1,
+              precioVenta: 100,
+              precioCompra: 0,
+              valorAbonado: 25,
+            },
+            {
+              productoNombre: `Producto pendiente ${sufijo}`,
+              cantidad: 1,
+              precioVenta: 100,
+              precioCompra: 0,
+              valorAbonado: 0,
+            },
+          ],
+        });
+
+      expect(creado.status).toBe(201);
+      creditosCreados.push(creado.body.id as number);
+      const ventaId = creado.body._syncVentasGeneradas?.[0]?.id as number | undefined;
+      expect(ventaId).toBeTypeOf("number");
+      return {
+        id: creado.body.id as number,
+        lineas: creado.body.lineas as Array<{
+          id: number;
+          productoId: number | null;
+          productoCodigo: string | null;
+          productoMarca: string | null;
+          cantidad: number;
+          productoNombre: string;
+          precioVenta: number;
+          precioCompra: number;
+          valorAbonado: number;
+        }>,
+        ventaId: ventaId!,
+      };
+    };
+
+    const nosDebeA = await crearNosDebeConAbono("A");
+    const nosDebeB = await crearNosDebeConAbono("B");
+    const ventaIds = [nosDebeA.ventaId, nosDebeB.ventaId];
+    const leerOrden = async () => {
+      const resultado = await pool.query<{ id: number }>(
+        `SELECT id
+           FROM ventas_diarias
+          WHERE id = ANY($1::int[])
+          ORDER BY orden, id`,
+        [ventaIds],
+      );
+      return resultado.rows.map((fila) => fila.id);
+    };
+
+    const operationId = crypto.randomUUID();
+    operacionesCreadas.push(operationId);
+    const reordenamiento = await request(app)
+      .put("/api/ventas/reordenar")
+      .set("x-operation-id", operationId)
+      .send({ ids: [nosDebeB.ventaId, nosDebeA.ventaId], fecha });
+    expect(reordenamiento.status).toBe(200);
+    expect(await leerOrden()).toEqual([nosDebeB.ventaId, nosDebeA.ventaId]);
+
+    const lineasEditadas = nosDebeA.lineas.map((linea, index) => ({
+      ...linea,
+      ...(index === 1 ? { productoNombre: `${linea.productoNombre} actualizado` } : {}),
+    }));
+    const edicion = await request(app)
+      .put(`/api/creditos/${nosDebeA.id}`)
+      .send({ lineas: lineasEditadas });
+
+    expect(edicion.status).toBe(200);
+    expect(await leerOrden()).toEqual([nosDebeB.ventaId, nosDebeA.ventaId]);
+  });
 });
