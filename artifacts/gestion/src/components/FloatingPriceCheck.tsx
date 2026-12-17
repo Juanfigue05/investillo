@@ -1,21 +1,53 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Calculator, Minus, X, Plus } from "lucide-react";
+import { Calculator, Minus, X, Plus, ShoppingCart } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getGetInventarioQueryKey, useGetInventario } from "@workspace/api-client-react";
-import { coincideBusqueda, formatCurrency, formatCurrencyDecimal } from "@/lib/utils";
+import {
+  crearVenta,
+  getGetInventarioQueryKey,
+  useGetInventario,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { encolarOperacion, esFalloDeRed } from "@/lib/offline-db";
+import {
+  coincideBusqueda,
+  fechaHoyColombia,
+  formatCurrency,
+  formatCurrencyDecimal,
+} from "@/lib/utils";
+import { toast } from "@/hooks/use-toast";
+import { crearVentaDiariaDesdeConsulta } from "@/lib/venta-desde-consulta";
 
 interface LineaConsulta {
+  id: string;
   productoId: string;
   cantidad: string;
 }
 
+function nuevaLineaConsulta(): LineaConsulta {
+  return { id: crypto.randomUUID(), productoId: "", cantidad: "1" };
+}
+
 export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?: boolean; requestsEnabled?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [lineas, setLineas] = useState<LineaConsulta[]>([{ productoId: "", cantidad: "1" }]);
+  const [lineas, setLineas] = useState<LineaConsulta[]>([nuevaLineaConsulta()]);
   const [busquedas, setBusquedas] = useState<string[]>([""]);
   const [dropdownOpen, setDropdownOpen] = useState<number | null>(null);
   const { data: productos } = useGetInventario({ query: { queryKey: getGetInventarioQueryKey(), enabled: isOpen && requestsEnabled } });
+  const queryClient = useQueryClient();
+  const operationIdsRef = useRef(new Map<string, string>());
+  const [dialogoVentaAbierto, setDialogoVentaAbierto] = useState(false);
+  const [referenciaVenta, setReferenciaVenta] = useState("VENTA");
+  const [guardandoVentas, setGuardandoVentas] = useState(false);
+  const [errorVenta, setErrorVenta] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const portalRef = useRef<HTMLDivElement | null>(null);
@@ -72,30 +104,172 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
 
   const addLinea = () => {
     if (lineas.length >= 6) return;
-    setLineas((prev) => [...prev, { productoId: "", cantidad: "1" }]);
+    setLineas((prev) => [...prev, nuevaLineaConsulta()]);
     setBusquedas((prev) => [...prev, ""]);
   };
 
   const removeLinea = (i: number) => {
+    const linea = lineas[i];
+    if (linea) operationIdsRef.current.delete(linea.id);
     setLineas((prev) => prev.filter((_, idx) => idx !== i));
     setBusquedas((prev) => prev.filter((_, idx) => idx !== i));
     setDropdownOpen(null);
   };
 
   const updateCantidad = (i: number, val: string) => {
+    if (lineas[i]) operationIdsRef.current.delete(lineas[i].id);
     setLineas((prev) => prev.map((l, idx) => (idx === i ? { ...l, cantidad: val } : l)));
   };
 
   const updateBusqueda = (i: number, val: string) => {
+    if (lineas[i]) operationIdsRef.current.delete(lineas[i].id);
     setBusquedas((prev) => prev.map((b, idx) => (idx === i ? val : b)));
     setLineas((prev) => prev.map((l, idx) => (idx === i ? { ...l, productoId: "" } : l)));
     openDropdown(i);
   };
 
   const selectProducto = (i: number, productoId: string, nombre: string) => {
+    if (lineas[i]) operationIdsRef.current.delete(lineas[i].id);
     setLineas((prev) => prev.map((l, idx) => (idx === i ? { ...l, productoId } : l)));
     setBusquedas((prev) => prev.map((b, idx) => (idx === i ? nombre : b)));
     setDropdownOpen(null);
+  };
+
+  const agregarAVentasDiarias = async () => {
+    const referencia = referenciaVenta.trim();
+    const filasSeleccionadas = lineas.filter((linea) => linea.productoId);
+    if (!referencia) {
+      setErrorVenta("Escribe el No. Remisión / Ref.");
+      return;
+    }
+    if (filasSeleccionadas.length === 0) {
+      setErrorVenta("Selecciona al menos un producto para agregar.");
+      return;
+    }
+    if (lineas.some((linea, index) => !linea.productoId && busquedas[index]?.trim())) {
+      setErrorVenta("Selecciona un producto de cada búsqueda antes de continuar.");
+      return;
+    }
+    if (!productos) {
+      setErrorVenta("No se pudo cargar el inventario. Intenta nuevamente.");
+      return;
+    }
+
+    const filas = [];
+    try {
+      for (const linea of filasSeleccionadas) {
+        const producto = productos.find((item) => String(item.id) === linea.productoId);
+        if (!producto) throw new Error("Uno de los productos ya no está disponible en el inventario.");
+        filas.push({
+          linea,
+          producto,
+          payload: crearVentaDiariaDesdeConsulta(
+            producto,
+            Number(linea.cantidad),
+            fechaHoyColombia(),
+            referencia,
+          ),
+        });
+      }
+    } catch (error) {
+      setErrorVenta(error instanceof Error ? error.message : String(error));
+      return;
+    }
+
+    setGuardandoVentas(true);
+    setErrorVenta("");
+    const agregadas = new Set<string>();
+    const errores: string[] = [];
+    let guardadasEnServidor = 0;
+    let encoladasSinConexion = 0;
+
+    try {
+      for (const fila of filas) {
+        const operationId =
+          operationIdsRef.current.get(fila.linea.id) ?? crypto.randomUUID();
+        operationIdsRef.current.set(fila.linea.id, operationId);
+
+        try {
+          if (navigator.onLine) {
+            await crearVenta(fila.payload, {
+              headers: { "X-Operation-Id": operationId },
+            });
+            guardadasEnServidor += 1;
+          } else {
+            await encolarOperacion({
+              operationId,
+              tipo: "venta",
+              metodo: "POST",
+              endpoint: "/ventas",
+              payload: fila.payload,
+            });
+            encoladasSinConexion += 1;
+          }
+          operationIdsRef.current.delete(fila.linea.id);
+          agregadas.add(fila.linea.id);
+        } catch (error) {
+          if (esFalloDeRed(error)) {
+            try {
+              await encolarOperacion({
+                operationId,
+                tipo: "venta",
+                metodo: "POST",
+                endpoint: "/ventas",
+                payload: fila.payload,
+              });
+              operationIdsRef.current.delete(fila.linea.id);
+              agregadas.add(fila.linea.id);
+              encoladasSinConexion += 1;
+              continue;
+            } catch (errorAlEncolar) {
+              errores.push(
+                `${fila.producto.nombre}: ${errorAlEncolar instanceof Error ? errorAlEncolar.message : String(errorAlEncolar)}`,
+              );
+              continue;
+            }
+          }
+          errores.push(
+            `${fila.producto.nombre}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+
+      if (agregadas.size > 0) {
+        const lineasRestantes = lineas.filter((linea) => !agregadas.has(linea.id));
+        const busquedasRestantes = busquedas.filter((_, index) => !agregadas.has(lineas[index].id));
+        setLineas(lineasRestantes.length > 0 ? lineasRestantes : [nuevaLineaConsulta()]);
+        setBusquedas(lineasRestantes.length > 0 ? busquedasRestantes : [""]);
+        if (guardadasEnServidor > 0) {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["/api/ventas"] }),
+            queryClient.invalidateQueries({ queryKey: ["/api/inventario"] }),
+            queryClient.invalidateQueries({ queryKey: ["/api/compras"] }),
+          ]);
+        }
+      }
+
+      if (errores.length > 0) {
+        setErrorVenta(`No se agregaron ${errores.length} producto(s): ${errores.join(" · ")}`);
+        return;
+      }
+
+      setDialogoVentaAbierto(false);
+      setReferenciaVenta("VENTA");
+      toast({
+        title:
+          encoladasSinConexion > 0
+            ? guardadasEnServidor > 0
+              ? "Ventas guardadas parcialmente"
+              : "Venta pendiente de sincronización"
+            : "Productos agregados",
+        description:
+          encoladasSinConexion > 0
+            ? `${guardadasEnServidor} producto(s) agregados ahora; ${encoladasSinConexion} quedaron en cola y actualizarán el inventario al sincronizar.`
+            : `${guardadasEnServidor} producto(s) agregados a Ventas Diarias; el inventario fue actualizado.`,
+      });
+    } finally {
+      setGuardandoVentas(false);
+    }
   };
 
   const filteredProductos = (i: number) => {
@@ -126,19 +300,86 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
   const panelContent = (
     <>
       {/* Header */}
-      <div className="bg-muted px-4 py-3 border-b border-border flex items-center justify-between flex-shrink-0 rounded-t-2xl">
-        <div className="flex items-center gap-2 text-foreground font-medium text-sm">
+      <div className="bg-muted px-4 py-3 border-b border-border grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 flex-shrink-0 rounded-t-2xl">
+        <div className="min-w-0 flex items-center gap-2 text-foreground font-medium text-sm">
           <Calculator className="w-4 h-4 text-green-500" />
-          Consulta Rápida de Precios
+          <span className="truncate">Consulta Rápida de Precios</span>
         </div>
         <button
+          type="button"
+          onClick={() => {
+            setReferenciaVenta("VENTA");
+            setErrorVenta("");
+            setDialogoVentaAbierto(true);
+          }}
+          disabled={guardandoVentas || calcLines.length === 0}
+          className="justify-self-center inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+        >
+          <ShoppingCart className="h-4 w-4 shrink-0" />
+          <span className="hidden sm:inline">Agregar a Ventas Diarias</span>
+          <span className="sm:hidden">Agregar</span>
+        </button>
+        <button
           onClick={() => setIsOpen(false)}
-          className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-background rounded-md transition-colors"
+          className="justify-self-end p-1.5 text-muted-foreground hover:text-foreground hover:bg-background rounded-md transition-colors"
           title="Minimizar"
         >
           <Minus className="w-4 h-4" />
         </button>
       </div>
+
+      <Dialog
+        open={dialogoVentaAbierto}
+        onOpenChange={(abierto) => {
+          if (!guardandoVentas) setDialogoVentaAbierto(abierto);
+        }}
+      >
+        <DialogContent>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void agregarAVentasDiarias();
+            }}
+            className="space-y-4"
+          >
+            <DialogHeader>
+              <DialogTitle>Agregar productos a Ventas Diarias</DialogTitle>
+              <DialogDescription>
+                Se agregarán {calcLines.length} producto(s). El inventario solo se descontará al confirmar esta acción.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="block space-y-1.5 text-sm font-medium">
+              No. Remisión / Ref
+              <input
+                autoFocus
+                value={referenciaVenta}
+                onChange={(event) => setReferenciaVenta(event.target.value)}
+                maxLength={120}
+                placeholder="Ej. VENTA MOSTRADOR"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 font-normal outline-none focus:ring-2 focus:ring-primary"
+              />
+            </label>
+            {errorVenta && <p role="alert" className="text-sm text-destructive">{errorVenta}</p>}
+            <DialogFooter>
+              <button
+                type="button"
+                onClick={() => setDialogoVentaAbierto(false)}
+                disabled={guardandoVentas}
+                className="rounded-lg bg-muted px-4 py-2 text-sm disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoVentas}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              >
+                {guardandoVentas ? "Agregando..." : "Agregar a Ventas Diarias"}
+              </button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Column headers */}
       <div className="px-4 pt-3 pb-1.5 grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 flex-shrink-0">
@@ -161,7 +402,7 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
           const cant = parseFloat(linea.cantidad) || 1;
 
           return (
-            <div key={i} className="space-y-1">
+            <div key={linea.id} className="space-y-1">
               <div className="grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 items-center">
                 <div className="relative">
                   <input
