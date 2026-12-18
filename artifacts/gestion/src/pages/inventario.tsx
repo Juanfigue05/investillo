@@ -51,13 +51,6 @@ import {
   SearchableSelect,
   type ProductoOpcion,
 } from "@/components/SearchableSelect";
-import {
-  asignarProductoAGrupo,
-  compararGruposCompra,
-  guardarGruposCompra,
-  leerGruposCompra,
-  type GrupoCompraPersonalizado,
-} from "@/lib/grupos-compras";
 
 const API = `${import.meta.env.BASE_URL}api`
   .replace(/\/+/g, "/")
@@ -176,10 +169,6 @@ export default function Inventario() {
   const [vista, setVista] = useState<"productos" | "remachadas">("productos");
   const [showDescuentoRapido, setShowDescuentoRapido] = useState(false);
   const [showHistorialMovimientos, setShowHistorialMovimientos] = useState(false);
-  const [gruposCompraInventario, setGruposCompraInventario] = useState<GrupoCompraPersonalizado[]>([]);
-  const [productoParaGrupoCompra, setProductoParaGrupoCompra] = useState<any | null>(null);
-  const [grupoCompraSeleccionadoId, setGrupoCompraSeleccionadoId] = useState("");
-
   const [search, setSearch] = useState("");
   const searchDiferida = useDeferredValue(search);
   const [showForm, setShowForm] = useState(false);
@@ -733,20 +722,7 @@ export default function Inventario() {
     }
   };
 
-  const asignarGrupoCompra = (productoId: number, grupoId: string | null) => {
-    try {
-      const actualizados = asignarProductoAGrupo(leerGruposCompra(), productoId, grupoId);
-      guardarGruposCompra(actualizados);
-    } catch (error) {
-      toast({
-        title: "No se pudo asignar el grupo",
-        description: error instanceof Error ? error.message : String(error),
-        variant: "destructive",
-      });
-    }
-  };
-
-  const registrarProductoEnCompras = (producto: any, grupoId: string | null) => {
+  const registrarProductoEnCompras = (producto: any) => {
     const yaPendiente = compras?.some(
       (compra) => compra.productoId === producto.id && compra.estado === "pendiente",
     );
@@ -769,13 +745,11 @@ export default function Inventario() {
       { data: payload },
       {
         onSuccess: () => {
-          if (grupoId) asignarGrupoCompra(producto.id, grupoId);
           queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
           toast({ title: "Agregado a Compras", description: producto.nombre });
         },
         onError: async (error) => {
           if (esOperacionEncoladaOffline(error)) {
-            if (grupoId) asignarGrupoCompra(producto.id, grupoId);
             queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
             return;
           }
@@ -794,7 +768,6 @@ export default function Inventario() {
                 endpoint: "/compras",
                 payload,
               });
-              if (grupoId) asignarGrupoCompra(producto.id, grupoId);
               toast({
                 title: "Pedido pendiente de sincronización",
                 description: `${producto.nombre} se agregará a Compras cuando vuelva internet.`,
@@ -826,14 +799,7 @@ export default function Inventario() {
   };
 
   const handleAgregarACompras = (producto: any) => {
-    const grupos = leerGruposCompra();
-    setGruposCompraInventario(grupos);
-    if (grupos.length > 0) {
-      setProductoParaGrupoCompra(producto);
-      setGrupoCompraSeleccionadoId("");
-      return;
-    }
-    registrarProductoEnCompras(producto, null);
+    registrarProductoEnCompras(producto);
   };
 
   const handleReactivar = async (id: number) => {
@@ -2216,7 +2182,7 @@ export default function Inventario() {
                             <td data-label="P. Venta c/IVA" className="px-3 py-3 text-primary font-bold">
                               {formatCurrencyDecimal(prod.precioVentaConIva)}
                             </td>
-                            <td data-label="Acciones" className="w-[10%] px-3 py-3 text-right">
+                            <td data-label="Acciones" className="min-w-[220px] px-3 py-3 text-right">
                               {(prod as any)._pendiente ? (
                                 <span
                                   className="text-[10px] text-amber-400 font-medium whitespace-nowrap"
@@ -2225,22 +2191,25 @@ export default function Inventario() {
                                   ⏳ Pendiente
                                 </span>
                               ) : (
-                                <div className="flex flex-wrap justify-end items-center gap-1.5">
+                                <div className="flex flex-nowrap items-center justify-end gap-2 whitespace-nowrap">
                                   <select
                                     value={(prod as any).activo === false ? "inactivo" : "activo"}
                                     onChange={(e) => e.target.value === "inactivo" ? handleDelete(prod.id) : handleReactivar(prod.id)}
-                                    className={`text-xs px-2 py-1 rounded-lg border outline-none cursor-pointer ${
+                                    className={`shrink-0 text-xs px-1 py-1 rounded-lg border outline-none cursor-pointer ${
                                       (prod as any).activo === false
                                         ? "bg-destructive/10 border-destructive/30 text-destructive"
                                         : "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                                     }`}
                                   >
-                                    <option value="activo">🟢 Activo</option>
-                                    <option value="inactivo">🔴 Inactivo</option>
+                                    <option value="activo">Activo</option>
+                                    <option value="inactivo">Inactivo</option>
                                   </select>
                                   <button
                                     type="button"
                                     onClick={() => handleAgregarACompras(prod)}
+                                    aria-label={compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")
+                                      ? `Pedido pendiente para ${prod.nombre}`
+                                      : `Agregar ${prod.nombre} a Compras`}
                                     disabled={
                                       agregarCompraMutation.isPending ||
                                       Boolean(compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")) ||
@@ -2253,16 +2222,20 @@ export default function Inventario() {
                                           ? "Ya tiene un pedido pendiente"
                                           : "Agregar a Compras"
                                     }
-                                    className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/30 bg-primary/10 px-1.5 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
                                   >
                                     <ShoppingCart className="h-3.5 w-3.5" />
-                                    {compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")
-                                      ? "En pedido"
-                                      : "Compras"}
+                                    <span className="inventory-compras-action-label">
+                                      {compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")
+                                        ? "En pedido"
+                                        : "Compras"}
+                                    </span>
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={() => openEdit(prod)}
-                                    className="p-1.5 text-muted-foreground hover:text-primary bg-muted rounded-lg transition-colors opacity-0 group-hover:opacity-100 transition-opacity"
+                                    aria-label={`Editar ${prod.nombre}`}
+                                    className="min-h-9 min-w-9 shrink-0 rounded-lg bg-muted p-2 text-muted-foreground transition-colors hover:text-primary opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
                                   </button>
@@ -2653,61 +2626,6 @@ export default function Inventario() {
           {vista === "remachadas" && <RemachadasPanel />}
         </div>
       </div>
-      {productoParaGrupoCompra && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
-          onMouseDown={() => setProductoParaGrupoCompra(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="grupo-compra-inventario-titulo"
-            className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <h2 id="grupo-compra-inventario-titulo" className="font-bold text-foreground">
-              Agregar a un grupo de Compras
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground break-words">
-              Selecciona dónde organizar {productoParaGrupoCompra.nombre}.
-            </p>
-            <label className="mt-4 block text-sm font-medium">
-              Grupo personalizado
-              <select
-                autoFocus
-                value={grupoCompraSeleccionadoId}
-                onChange={(event) => setGrupoCompraSeleccionadoId(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2"
-              >
-                <option value="">Selecciona un grupo</option>
-                {[...gruposCompraInventario].sort(compararGruposCompra).map((grupo) => (
-                  <option key={grupo.id} value={grupo.id}>{grupo.nombre}</option>
-                ))}
-              </select>
-            </label>
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                onClick={() => setProductoParaGrupoCompra(null)}
-                className="rounded-lg border border-border px-4 py-2 text-sm"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={!grupoCompraSeleccionadoId || agregarCompraMutation.isPending}
-                onClick={() => {
-                  registrarProductoEnCompras(productoParaGrupoCompra, grupoCompraSeleccionadoId);
-                  setProductoParaGrupoCompra(null);
-                }}
-                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-              >
-                Agregar a Compras
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {showDescuentoRapido && (
         <DescuentoRapidoModal
           productos={(productos || []) as any[]}

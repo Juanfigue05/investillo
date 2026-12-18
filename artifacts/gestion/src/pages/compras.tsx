@@ -1648,7 +1648,7 @@ export default function Compras() {
                           : "border-destructive/40 bg-card"
                       }`}
                     >
-                      <div className="relative">
+                      <div className="flex">
                         <button
                           type="button"
                           aria-pressed={seleccionada}
@@ -1659,7 +1659,7 @@ export default function Compras() {
                               ? actuales.filter((id) => id !== compra.id)
                               : [...actuales, compra.id],
                           )}
-                          className={`group absolute inset-y-0 left-0 z-10 flex w-12 touch-manipulation items-center justify-center border-r transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
+                          className={`group flex w-12 shrink-0 touch-manipulation items-center justify-center self-stretch border-r transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
                             seleccionada
                               ? "border-emerald-500/30 bg-emerald-500/5"
                               : "border-border/50 bg-transparent hover:bg-emerald-500/5"
@@ -1675,7 +1675,7 @@ export default function Compras() {
                             {seleccionada && <Check className="h-3 w-3" />}
                           </span>
                         </button>
-                        <div className="flex flex-col items-start justify-between gap-3 p-3 pl-12 md:flex-row md:items-center">
+                        <div className="flex min-w-0 flex-1 flex-col items-start justify-between gap-3 p-3 md:flex-row md:items-center">
                           <div className="flex items-center gap-3 flex-1 min-w-0">
                             <div className="w-10 h-10 rounded-full flex items-center justify-center bg-destructive/10 flex-shrink-0">
                               <Truck className="w-5 h-5 text-destructive" />

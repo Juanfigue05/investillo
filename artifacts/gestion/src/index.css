@@ -538,6 +538,27 @@ html.light::-webkit-scrollbar-thumb:hover {
     font-weight: 600;
   }
 
+  .inventory-mobile-table td[data-label="Acciones"] {
+    display: block;
+    padding-right: 0.5rem;
+    padding-left: 0.5rem;
+    text-align: left;
+  }
+
+  .inventory-mobile-table td[data-label="Acciones"]::before {
+    display: block;
+    margin-bottom: 0.4rem;
+  }
+
+  .inventory-mobile-table td[data-label="Acciones"] > div {
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.25rem;
+  }
+
   .mobile-card-table .mobile-card-empty {
     display: block;
   }
@@ -560,6 +581,12 @@ html.light::-webkit-scrollbar-thumb:hover {
 
   .nomina-report-print .nomina-table {
     min-width: 360px;
+  }
+}
+
+@media (max-width: 380px) {
+  .inventory-compras-action-label {
+    display: none;
   }
 }
 
