@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Layout } from "@/components/Layout";
-import { useGetDashboard, useGetAlertasStock, useGetVentasResumen } from "@workspace/api-client-react";
+import { useGetDashboard, useGetAlertasStock } from "@workspace/api-client-react";
 import { formatCurrency } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -25,82 +25,62 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
-import { format, subDays, subMonths, startOfMonth, endOfMonth } from "date-fns";
-import { es } from "date-fns/locale";
 import { fechaHoyColombia, fechaColombia } from "@/lib/utils";
 import { InstallAppCard } from "@/components/InstallAppCard";
 import {
   guardarProductosAlertaColapsados,
   leerProductosAlertaColapsados,
-  obtenerRangoAnio,
-  obtenerRangoMes,
-  sumarVentasResumen,
 } from "@/lib/dashboard-analisis";
 import { leerRespuestaApi } from "@/lib/respuesta-api";
 
 const API = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/\/$/, "");
-
-type ResumenCreditosMes = {
-  totalCreditosMes: number;
-  saldoPendienteMes: number;
-  cantidadCreditosMes: number;
-  cantidadPendientesMes: number;
+const GRANULARIDADES = [
+  { valor: "dia", etiqueta: "Por día", dias: 30 },
+  { valor: "semana", etiqueta: "Por semana", dias: 84 },
+  { valor: "mes", etiqueta: "Por mes", dias: 365 },
+  { valor: "trimestre", etiqueta: "Cada 3 meses", dias: 730 },
+  { valor: "semestre", etiqueta: "Cada 6 meses", dias: 1095 },
+  { valor: "anio", etiqueta: "Por año", dias: 1825 },
+] as const;
+type Granularidad = typeof GRANULARIDADES[number]["valor"];
+type PestanaReporte = "ventas" | "compras" | "combinado";
+type DatoReporte = {
+  periodo: string;
+  etiqueta: string;
+  ventasRegistradas: number;
+  comprasRecibidas: number;
+  creditosFacturados: number;
+  saldoPendienteActual: number;
+  cantidadVentas: number;
+  cantidadCompras: number;
+  cantidadCreditos: number;
+  creditosPendientes: number;
+};
+type ReporteDashboard = {
+  periodos: DatoReporte[];
+  resumen: {
+    ventasRegistradas: number;
+    comprasRecibidas: number;
+    creditosFacturados: number;
+    saldoPendienteActual: number;
+    cantidadVentas: number;
+    cantidadCompras: number;
+    cantidadCreditos: number;
+    creditosPendientes: number;
+    diferenciaVentasCompras: number;
+  };
 };
 
-function TarjetaAnalisis({
-  titulo,
-  valor,
-  detalle,
-  icono: Icono,
-  color,
-  cargando,
-  error,
-}: {
-  titulo: string;
-  valor?: number;
-  detalle: string;
-  icono: typeof TrendingUp;
-  color: string;
-  cargando: boolean;
-  error?: string;
-}) {
-  return (
-    <div className="bg-card rounded-2xl p-4 lg:p-5 border border-border shadow-lg shadow-black/20">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-muted-foreground text-xs font-medium leading-tight">{titulo}</p>
-          <h3 className="text-base sm:text-xl lg:text-2xl font-display font-bold mt-1 text-foreground leading-tight break-words [overflow-wrap:anywhere]">
-            {cargando ? "Cargando..." : error ? "No disponible" : formatCurrency(valor ?? 0)}
-          </h3>
-        </div>
-        <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${color}`}>
-          <Icono className="w-5 h-5" />
-        </div>
-      </div>
-      <p className={`mt-3 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>
-        {error || detalle}
-      </p>
-    </div>
-  );
+function obtenerRangoInicial(granularidad: Granularidad) {
+  const hoy = fechaHoyColombia();
+  const fechaDesde = new Date(`${hoy}T12:00:00Z`);
+  const dias = GRANULARIDADES.find((item) => item.valor === granularidad)?.dias ?? 365;
+  fechaDesde.setUTCDate(fechaDesde.getUTCDate() - dias + 1);
+  return { desde: fechaColombia(fechaDesde), hasta: hoy };
 }
 
-function buildRange(days: number) {
-  const hasta = new Date();
-  const desde = subDays(hasta, days - 1);
-  return {
-    desde: fechaColombia(desde),
-    hasta: fechaColombia(hasta),
-  };
-}
-
-function buildMonthRange() {
-  const hoy = new Date();
-  const desde = startOfMonth(subMonths(hoy, 1));
-  const hasta = endOfMonth(subMonths(hoy, 1));
-  return {
-    desde: fechaColombia(desde),
-    hasta: fechaColombia(hasta),
-  };
+function esRangoValido(desde: string, hasta: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(desde) && /^\d{4}-\d{2}-\d{2}$/.test(hasta) && desde <= hasta;
 }
 
 const CustomTooltip = ({ active, payload, label }: any) => {
@@ -120,8 +100,9 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 export default function Dashboard() {
-  const [mesAnalisis, setMesAnalisis] = useState(() => fechaHoyColombia().slice(0, 7));
-  const [anioAnalisis, setAnioAnalisis] = useState(() => Number(fechaHoyColombia().slice(0, 4)));
+  const [pestanaReporte, setPestanaReporte] = useState<PestanaReporte>("ventas");
+  const [granularidad, setGranularidad] = useState<Granularidad>("mes");
+  const [rangoReporte, setRangoReporte] = useState(() => obtenerRangoInicial("mes"));
   const [productosAgotandoColapsados, setProductosAgotandoColapsados] = useState(leerProductosAlertaColapsados);
   const { data: dashboard, isLoading } = useGetDashboard();
   const { data: alertas } = useGetAlertasStock();
@@ -130,62 +111,28 @@ export default function Dashboard() {
     guardarProductosAlertaColapsados(productosAgotandoColapsados);
   }, [productosAgotandoColapsados]);
 
-  const range15 = buildRange(15);
-  const range7 = buildRange(7);
-  const mesRange = buildMonthRange();
-  const rangoMesSeleccionado = obtenerRangoMes(mesAnalisis)!;
-  const rangoAnioSeleccionado = obtenerRangoAnio(anioAnalisis)!;
-
-  const { data: ventas15 } = useGetVentasResumen({ desde: range15.desde, hasta: range15.hasta });
-  const { data: ventas7 } = useGetVentasResumen({ desde: range7.desde, hasta: range7.hasta });
-  const { data: ventasMes } = useGetVentasResumen({ desde: mesRange.desde, hasta: mesRange.hasta });
-  const ventasMesSeleccionadoQuery = useGetVentasResumen({
-    desde: rangoMesSeleccionado.desde,
-    hasta: rangoMesSeleccionado.hasta,
-  });
-  const ventasAnioSeleccionadoQuery = useGetVentasResumen({
-    desde: rangoAnioSeleccionado.desde,
-    hasta: rangoAnioSeleccionado.hasta,
-  });
-  const creditosMesQuery = useQuery({
-    queryKey: ["/api/dashboard/analisis", mesAnalisis],
-    queryFn: ({ signal }) => leerRespuestaApi<ResumenCreditosMes>(
-      fetch(`${API}/dashboard/analisis?mes=${encodeURIComponent(mesAnalisis)}`, { signal }),
-    ),
-  });
-
-  function fillDays(data: typeof ventas15, desde: string, hasta: string) {
-    const result: { fecha: string; label: string; totalVentas: number }[] = [];
-    const start = new Date(desde + "T12:00:00Z");
-    const end = new Date(hasta + "T12:00:00Z");
-    const map = new Map((data || []).map((d) => [d.fecha, d]));
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const key = d.toISOString().split("T")[0];
-      const entry = map.get(key);
-      result.push({
-        fecha: key,
-        label: format(d, "dd MMM", { locale: es }),
-        totalVentas: entry?.totalVentas || 0,
+  const rangoValido = esRangoValido(rangoReporte.desde, rangoReporte.hasta);
+  const reporteQuery = useQuery({
+    queryKey: ["/api/dashboard/reportes", granularidad, rangoReporte.desde, rangoReporte.hasta],
+    enabled: rangoValido,
+    queryFn: ({ signal }) => {
+      const parametros = new URLSearchParams({
+        desde: rangoReporte.desde,
+        hasta: rangoReporte.hasta,
+        granularidad,
       });
-    }
-    return result;
-  }
-
-  const chartData15 = fillDays(ventas15, range15.desde, range15.hasta);
-  const chartDataMes = fillDays(ventasMes, mesRange.desde, mesRange.hasta);
-
-  const total15Ventas = chartData15.reduce((a, d) => a + d.totalVentas, 0);
-  const total7Ventas = (ventas7 || []).reduce((a, d) => a + (d.totalVentas || 0), 0);
-  const totalMesVentas = chartDataMes.reduce((a, d) => a + d.totalVentas, 0);
-  const totalVentasMesSeleccionado = sumarVentasResumen(ventasMesSeleccionadoQuery.data);
-  const totalVentasAnioSeleccionado = sumarVentasResumen(ventasAnioSeleccionadoQuery.data);
-  const etiquetaMesSeleccionado = new Date(`${mesAnalisis}-15T12:00:00`).toLocaleDateString("es-CO", {
-    month: "long",
-    year: "numeric",
+      return leerRespuestaApi<ReporteDashboard>(
+        fetch(`${API}/dashboard/reportes?${parametros.toString()}`, { signal }),
+      );
+    },
   });
-  const aniosDisponibles = Array.from({ length: 10 }, (_, indice) =>
-    Number(fechaHoyColombia().slice(0, 4)) + 1 - indice,
-  );
+  const reporte = reporteQuery.data;
+  const datosGrafico = reporte?.periodos ?? [];
+  const opcionesPestanas: Array<{ id: PestanaReporte; titulo: string }> = [
+    { id: "ventas", titulo: "Informe de ventas" },
+    { id: "compras", titulo: "Informe de compras" },
+    { id: "combinado", titulo: "Combinado" },
+  ];
 
   if (isLoading || !dashboard) {
     return (
@@ -271,145 +218,128 @@ export default function Dashboard() {
           <InstallAppCard />
         </div>
 
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-2xl p-4 lg:px-5">
-            <div>
-              <h3 className="font-bold text-foreground">Análisis de ventas y créditos</h3>
-              <p className="text-xs text-muted-foreground mt-1">Los créditos se agrupan por fecha de factura; los pagos completos aparecen en ventas por fecha de pago.</p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                Mes
-                <input
-                  type="month"
-                  value={mesAnalisis}
-                  onChange={(e) => {
-                    if (obtenerRangoMes(e.target.value)) setMesAnalisis(e.target.value);
-                  }}
-                  aria-label="Mes para el análisis"
-                  className="bg-background border border-border px-3 py-2 rounded-xl text-sm text-foreground"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                Año
-                <select
-                  value={anioAnalisis}
-                  onChange={(e) => setAnioAnalisis(Number(e.target.value))}
-                  aria-label="Año para el análisis"
-                  className="bg-background border border-border px-3 py-2 rounded-xl text-sm text-foreground"
-                >
-                  {aniosDisponibles.map((anio) => <option key={anio} value={anio}>{anio}</option>)}
-                </select>
-              </label>
-            </div>
+        <section className="bg-card border border-border rounded-2xl shadow-lg overflow-hidden">
+          <div role="tablist" aria-label="Informes del dashboard" className="flex overflow-x-auto border-b border-border">
+            {opcionesPestanas.map((opcion) => (
+              <button
+                key={opcion.id}
+                type="button"
+                role="tab"
+                aria-selected={pestanaReporte === opcion.id}
+                onClick={() => setPestanaReporte(opcion.id)}
+                className={`shrink-0 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${pestanaReporte === opcion.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              >
+                {opcion.titulo}
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
-            <TarjetaAnalisis
-              titulo="Ventas del mes"
-              valor={totalVentasMesSeleccionado}
-              detalle={etiquetaMesSeleccionado}
-              icono={TrendingUp}
-              color="bg-green-500/10 text-green-500"
-              cargando={ventasMesSeleccionadoQuery.isLoading}
-              error={ventasMesSeleccionadoQuery.error instanceof Error ? ventasMesSeleccionadoQuery.error.message : undefined}
-            />
-            <TarjetaAnalisis
-              titulo="Ventas del año"
-              valor={totalVentasAnioSeleccionado}
-              detalle={`Año ${anioAnalisis}`}
-              icono={BarChart3}
-              color="bg-purple-500/10 text-purple-500"
-              cargando={ventasAnioSeleccionadoQuery.isLoading}
-              error={ventasAnioSeleccionadoQuery.error instanceof Error ? ventasAnioSeleccionadoQuery.error.message : undefined}
-            />
-            <TarjetaAnalisis
-              titulo="Créditos del mes"
-              valor={creditosMesQuery.data?.totalCreditosMes}
-              detalle={`${creditosMesQuery.data?.cantidadCreditosMes ?? 0} créditos · ${etiquetaMesSeleccionado}`}
-              icono={CreditCard}
-              color="bg-blue-500/10 text-blue-500"
-              cargando={creditosMesQuery.isLoading}
-              error={creditosMesQuery.error instanceof Error ? creditosMesQuery.error.message : undefined}
-            />
-            <TarjetaAnalisis
-              titulo="Pendiente de pago del mes"
-              valor={creditosMesQuery.data?.saldoPendienteMes}
-              detalle={`${creditosMesQuery.data?.cantidadPendientesMes ?? 0} créditos con saldo`}
-              icono={HandCoins}
-              color="bg-cyan-500/10 text-cyan-500"
-              cargando={creditosMesQuery.isLoading}
-              error={creditosMesQuery.error instanceof Error ? creditosMesQuery.error.message : undefined}
-            />
+          <div className="p-4 lg:p-6 space-y-5">
+            <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
+              <div className="max-w-2xl">
+                <h3 className="font-bold text-foreground">
+                  {opcionesPestanas.find((opcion) => opcion.id === pestanaReporte)?.titulo}
+                </h3>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {pestanaReporte === "ventas" && "Ventas de productos y servicios registradas. Los créditos facturados y su saldo actual se muestran aparte."}
+                  {pestanaReporte === "compras" && "Costo de la mercancía recibida, calculado con la cantidad y el precio de compra registrados."}
+                  {pestanaReporte === "combinado" && "Compara ventas registradas con compras recibidas. La diferencia no descuenta gastos ni incluye cartera pendiente."}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="text-xs text-muted-foreground">Agrupar
+                  <select value={granularidad} onChange={(event) => {
+                    const nueva = event.target.value as Granularidad;
+                    setGranularidad(nueva);
+                    setRangoReporte(obtenerRangoInicial(nueva));
+                  }} className="mt-1 block w-full bg-background border border-border px-3 py-2 rounded-lg text-sm text-foreground">
+                    {GRANULARIDADES.map((item) => <option key={item.valor} value={item.valor}>{item.etiqueta}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs text-muted-foreground">Desde
+                  <input type="date" value={rangoReporte.desde} max={rangoReporte.hasta} onChange={(event) => setRangoReporte((rango) => ({ ...rango, desde: event.target.value }))} className="mt-1 block w-full bg-background border border-border px-3 py-2 rounded-lg text-sm text-foreground" />
+                </label>
+                <label className="text-xs text-muted-foreground">Hasta
+                  <input type="date" value={rangoReporte.hasta} min={rangoReporte.desde} max={fechaHoyColombia()} onChange={(event) => setRangoReporte((rango) => ({ ...rango, hasta: event.target.value }))} className="mt-1 block w-full bg-background border border-border px-3 py-2 rounded-lg text-sm text-foreground" />
+                </label>
+              </div>
+            </div>
+
+            {reporteQuery.isError && <p role="alert" className="text-sm text-destructive">{reporteQuery.error instanceof Error ? reporteQuery.error.message : "No se pudo cargar el informe."}</p>}
+            {!rangoValido && <p role="alert" className="text-sm text-destructive">Selecciona un rango de fechas válido.</p>}
+
+            {reporte && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {(pestanaReporte === "ventas" ? [
+                    { titulo: "Ventas registradas", valor: reporte.resumen.ventasRegistradas, detalle: `${reporte.resumen.cantidadVentas} registros`, icono: TrendingUp, clase: "text-green-500 bg-green-500/10" },
+                    { titulo: "Créditos facturados", valor: reporte.resumen.creditosFacturados, detalle: `${reporte.resumen.cantidadCreditos} créditos en el período`, icono: CreditCard, clase: "text-blue-500 bg-blue-500/10" },
+                    { titulo: "Saldo pendiente actual", valor: reporte.resumen.saldoPendienteActual, detalle: `${reporte.resumen.creditosPendientes} créditos con saldo`, icono: HandCoins, clase: "text-cyan-500 bg-cyan-500/10" },
+                  ] : pestanaReporte === "compras" ? [
+                    { titulo: "Compras recibidas", valor: reporte.resumen.comprasRecibidas, detalle: `${reporte.resumen.cantidadCompras} llegadas registradas`, icono: ShoppingCart, clase: "text-purple-500 bg-purple-500/10" },
+                  ] : [
+                    { titulo: "Ventas registradas", valor: reporte.resumen.ventasRegistradas, detalle: "Productos y servicios; no incluye cartera pendiente", icono: TrendingUp, clase: "text-green-500 bg-green-500/10" },
+                    { titulo: "Compras recibidas", valor: reporte.resumen.comprasRecibidas, detalle: `${reporte.resumen.cantidadCompras} llegadas registradas`, icono: ShoppingCart, clase: "text-purple-500 bg-purple-500/10" },
+                    { titulo: "Diferencia ventas − compras", valor: reporte.resumen.diferenciaVentasCompras, detalle: "No equivale a utilidad neta", icono: BarChart3, clase: "text-primary bg-primary/10" },
+                  ]).map((tarjeta) => {
+                    const Icono = tarjeta.icono;
+                    return <div key={tarjeta.titulo} className="rounded-xl border border-border p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0"><p className="text-xs text-muted-foreground">{tarjeta.titulo}</p><p className="mt-1 text-lg sm:text-xl font-bold break-words [overflow-wrap:anywhere]">{reporteQuery.isLoading ? "Cargando..." : formatCurrency(tarjeta.valor)}</p></div>
+                        <span className={`rounded-lg p-2 ${tarjeta.clase}`}><Icono className="w-4 h-4" /></span>
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">{tarjeta.detalle}</p>
+                    </div>;
+                  })}
+                </div>
+
+                <div className="h-[280px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={datosGrafico} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                      <XAxis dataKey="etiqueta" tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={18} />
+                      <YAxis tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(valor) => `$${(Number(valor) / 1000).toFixed(0)}K`} width={48} />
+                      <Tooltip content={<CustomTooltip />} cursor={{ fill: "hsl(var(--muted)/0.3)" }} />
+                      <Legend iconType="circle" wrapperStyle={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", paddingTop: "12px" }} />
+                      {(pestanaReporte === "ventas" ? [
+                        { clave: "ventasRegistradas", nombre: "Ventas registradas", color: "hsl(var(--chart-1, var(--primary)))" },
+                        { clave: "creditosFacturados", nombre: "Créditos facturados", color: "hsl(var(--chart-2, 210 80% 55%))" },
+                      ] : pestanaReporte === "compras" ? [
+                        { clave: "comprasRecibidas", nombre: "Compras recibidas", color: "hsl(var(--chart-2, 270 70% 60%))" },
+                      ] : [
+                        { clave: "ventasRegistradas", nombre: "Ventas registradas", color: "hsl(var(--chart-1, var(--primary)))" },
+                        { clave: "comprasRecibidas", nombre: "Compras recibidas", color: "hsl(var(--chart-2, 270 70% 60%))" },
+                      ]).map((serie) => <Bar key={serie.clave} dataKey={serie.clave} name={serie.nombre} fill={serie.color} radius={[4, 4, 0, 0]} />)}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="overflow-x-auto border border-border rounded-xl">
+                  <table className="w-full min-w-[520px] text-sm">
+                    <thead className="bg-muted text-xs text-muted-foreground">
+                      <tr><th className="px-3 py-2 text-left">Período</th>
+                        {pestanaReporte !== "compras" && <th className="px-3 py-2 text-right">Ventas registradas</th>}
+                        {pestanaReporte !== "ventas" && <th className="px-3 py-2 text-right">Compras recibidas</th>}
+                        {pestanaReporte === "ventas" && <><th className="px-3 py-2 text-right">Créditos facturados</th><th className="px-3 py-2 text-right">Saldo pendiente actual</th></>}
+                        {pestanaReporte === "combinado" && <th className="px-3 py-2 text-right">Diferencia</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {datosGrafico.map((fila) => <tr key={fila.periodo}>
+                        <td className="px-3 py-2 capitalize">{fila.etiqueta}</td>
+                        {pestanaReporte !== "compras" && <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(fila.ventasRegistradas)}</td>}
+                        {pestanaReporte !== "ventas" && <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(fila.comprasRecibidas)}</td>}
+                        {pestanaReporte === "ventas" && <><td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(fila.creditosFacturados)}</td><td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(fila.saldoPendienteActual)}</td></>}
+                        {pestanaReporte === "combinado" && <td className="px-3 py-2 text-right whitespace-nowrap">{formatCurrency(fila.ventasRegistradas - fila.comprasRecibidas)}</td>}
+                      </tr>)}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {reporteQuery.isLoading && <p className="text-center text-sm text-muted-foreground py-4">Cargando informe...</p>}
           </div>
         </section>
-
-        {/* Charts Section */}
-        <div className="bg-card border border-border rounded-2xl p-4 lg:p-6 shadow-lg">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-5">
-            <div className="flex items-center gap-3">
-              <BarChart3 className="w-5 h-5 text-primary" />
-              <h3 className="text-base lg:text-lg font-bold text-foreground">Ventas por período</h3>
-            </div>
-          </div>
-
-          {/* 15-day chart */}
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={chartData15} margin={{ top: 5, right: 10, left: 5, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                interval={1}
-              />
-              <YAxis
-                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v) => `$${(v / 1000).toFixed(0)}K`}
-                width={42}
-              />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: "hsl(var(--muted)/0.3)" }} />
-              <Legend
-                iconType="circle"
-                wrapperStyle={{ fontSize: "11px", color: "hsl(var(--muted-foreground))", paddingTop: "12px" }}
-              />
-              <Bar dataKey="totalVentas" name="Ventas" fill="var(--graph-color-1, hsl(var(--primary)))" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-
-          {/* Summary table: Hoy / 7 días / 15 días */}
-          <div className="mt-4 pt-4 border-t border-border overflow-x-auto">
-            <table className="w-full text-sm min-w-[360px]">
-              <thead>
-                <tr className="text-xs text-muted-foreground uppercase tracking-wider">
-                  <th className="text-left pb-2 font-medium">Período</th>
-                  <th className="text-right pb-2 font-medium">Ventas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                <tr>
-                  <td className="py-2 text-muted-foreground text-xs">Hoy</td>
-                  <td className="py-2 text-right font-bold text-foreground">{formatCurrency(dashboard.totalVentasHoy)}</td>
-                </tr>
-                <tr>
-                  <td className="py-2 text-muted-foreground text-xs">Últimos 7 días</td>
-                  <td className="py-2 text-right font-bold text-foreground">{formatCurrency(total7Ventas)}</td>
-                </tr>
-                <tr>
-                  <td className="py-2 text-muted-foreground text-xs">Últimos 15 días</td>
-                  <td className="py-2 text-right font-bold text-foreground">{formatCurrency(total15Ventas)}</td>
-                </tr>
-                <tr>
-                  <td className="py-2 text-muted-foreground text-xs">Mes anterior</td>
-                  <td className="py-2 text-right font-bold text-foreground">{formatCurrency(totalMesVentas)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
 
         {/* Alerts Section */}
         {alertas && alertas.length > 0 && (
