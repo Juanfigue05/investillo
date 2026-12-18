@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronUp,
   Search,
+  Check,
   SlidersHorizontal,
   Pencil,
 } from "lucide-react";
@@ -1647,7 +1648,7 @@ export default function Compras() {
                           : "border-destructive/40 bg-card"
                       }`}
                     >
-                      <div className="relative flex flex-col items-start justify-between gap-3 p-3 pl-12 md:flex-row md:items-center">
+                      <div className="relative">
                         <button
                           type="button"
                           aria-pressed={seleccionada}
@@ -1658,67 +1659,75 @@ export default function Compras() {
                               ? actuales.filter((id) => id !== compra.id)
                               : [...actuales, compra.id],
                           )}
-                          className={`absolute inset-y-0 left-0 w-9 border-r-4 transition-colors ${
+                          className={`group absolute inset-y-0 left-0 z-10 flex w-12 touch-manipulation items-center justify-center border-r transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${
                             seleccionada
-                              ? "border-emerald-500 bg-emerald-100/80 dark:bg-emerald-900/40"
-                              : "border-transparent bg-muted/20 hover:bg-emerald-50/70 dark:hover:bg-emerald-900/20"
+                              ? "border-emerald-500/30 bg-emerald-500/5"
+                              : "border-border/50 bg-transparent hover:bg-emerald-500/5"
                           }`}
                         >
-                          <span className="sr-only">
-                            {seleccionada ? "Seleccionado" : "No seleccionado"}
+                          <span
+                            className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                              seleccionada
+                                ? "border-emerald-600 bg-emerald-600 text-white"
+                                : "border-muted-foreground/40 bg-card text-transparent group-hover:border-emerald-500"
+                            }`}
+                          >
+                            {seleccionada && <Check className="h-3 w-3" />}
                           </span>
                         </button>
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                          <div className="w-10 h-10 rounded-full flex items-center justify-center bg-destructive/10 flex-shrink-0">
-                            <Truck className="w-5 h-5 text-destructive" />
-                          </div>
-                          <div className="min-w-0">
-                            <h3 className="font-bold text-foreground break-words">
-                              {compra.productoNombre}
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                              Cód: {compra.productoCodigo}
-                              {compra.productoMarca
-                                ? ` | ${compra.productoMarca}`
-                                : ""}{" "}
-                              | Stock mín: {compra.stockMinimo}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex w-full items-center justify-between gap-3 flex-shrink-0 md:w-auto">
-                        <div className="text-center px-2">
-                            <p className="text-xs text-muted-foreground">
-                              Stock actual
-                            </p>
-                            <p
-                              className={`text-xl font-bold ${compra.stockActual <= 0 ? "text-destructive" : "text-foreground"}`}
-                            >
-                              {compra.stockActual}
-                            </p>
-                          </div>
-                          {(compra as any)._pendiente ? (
-                            <span
-                              className="text-xs text-amber-400 font-medium whitespace-nowrap px-3"
-                              title="Guardado local, esperando sincronizar"
-                            >
-                              ⏳ Sincronizando...
-                            </span>
-                          ) : (
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => openLlegada(compra)}
-                                className="px-4 py-2 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-all text-sm whitespace-nowrap"
-                              >
-                                Ingresar Inventario
-                              </button>
-                              <button
-                                onClick={() => handleEliminar(compra.id)}
-                                className="p-2 text-muted-foreground hover:text-destructive bg-muted rounded-xl transition-colors"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
+                        <div className="flex flex-col items-start justify-between gap-3 p-3 pl-12 md:flex-row md:items-center">
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            <div className="w-10 h-10 rounded-full flex items-center justify-center bg-destructive/10 flex-shrink-0">
+                              <Truck className="w-5 h-5 text-destructive" />
                             </div>
-                          )}
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-foreground break-words">
+                                {compra.productoNombre}
+                              </h3>
+                              <p className="text-sm text-muted-foreground">
+                                Cód: {compra.productoCodigo}
+                                {compra.productoMarca
+                                  ? ` | ${compra.productoMarca}`
+                                  : ""}{" "}
+                                | Stock mín: {compra.stockMinimo}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex w-full items-center justify-between gap-3 flex-shrink-0 md:w-auto">
+                            <div className="text-center px-2">
+                              <p className="text-xs text-muted-foreground">
+                                Stock actual
+                              </p>
+                              <p
+                                className={`text-xl font-bold ${compra.stockActual <= 0 ? "text-destructive" : "text-foreground"}`}
+                              >
+                                {compra.stockActual}
+                              </p>
+                            </div>
+                            {(compra as any)._pendiente ? (
+                              <span
+                                className="text-xs text-amber-400 font-medium whitespace-nowrap px-3"
+                                title="Guardado local, esperando sincronizar"
+                              >
+                                ⏳ Sincronizando...
+                              </span>
+                            ) : (
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={() => openLlegada(compra)}
+                                  className="px-4 py-2 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-all text-sm whitespace-nowrap"
+                                >
+                                  Ingresar Inventario
+                                </button>
+                                <button
+                                  onClick={() => handleEliminar(compra.id)}
+                                  className="p-2 text-muted-foreground hover:text-destructive bg-muted rounded-xl transition-colors"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
 
