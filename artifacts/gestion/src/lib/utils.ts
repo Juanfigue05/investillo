@@ -5,17 +5,30 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function normalizarTextoBusqueda(texto: string): string {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+export function crearTerminosBusqueda(consulta: string): string[] {
+  return normalizarTextoBusqueda(consulta).trim().split(/\s+/).filter(Boolean);
+}
+
+export function coincideConTerminosBusqueda(
+  terminos: readonly string[],
+  contenidoNormalizado: string,
+): boolean {
+  return terminos.every((termino) => contenidoNormalizado.includes(termino));
+}
+
 export function coincideBusqueda(
   consulta: string,
   ...valores: (string | null | undefined)[]
 ): boolean {
-  const normalizar = (texto: string) =>
-    texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const terminos = normalizar(consulta).trim().split(/\s+/).filter(Boolean);
+  const terminos = crearTerminosBusqueda(consulta);
   if (terminos.length === 0) return true;
 
-  const contenido = normalizar(valores.filter(Boolean).join(" "));
-  return terminos.every((termino) => contenido.includes(termino));
+  const contenido = normalizarTextoBusqueda(valores.filter(Boolean).join(" "));
+  return coincideConTerminosBusqueda(terminos, contenido);
 }
 
 export function fechaColombia(fecha: Date = new Date()): string {

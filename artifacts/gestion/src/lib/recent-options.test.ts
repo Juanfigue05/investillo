@@ -58,4 +58,12 @@ describe("opciones usadas recientemente", () => {
       ["4"],
     )).toEqual([{ id: "Luis", recentId: "4" }, { id: "Ana Pérez", recentId: "8" }]);
   });
+
+  it("prioriza opciones recientes y conserva el orden original del resto", () => {
+    const opciones = Array.from({ length: 1000 }, (_, indice) => ({ id: String(indice) }));
+    const ordenadas = ordenarOpcionesRecientes(opciones, ["950", "12"]);
+
+    expect(ordenadas.slice(0, 3).map((opcion) => opcion.id)).toEqual(["950", "12", "0"]);
+    expect(ordenadas).toHaveLength(opciones.length);
+  });
 });

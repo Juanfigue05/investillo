@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { formatCantidadCO, parseCantidad, parseNumberCO } from "./utils";
+import {
+  coincideBusqueda,
+  formatCantidadCO,
+  parseCantidad,
+  parseNumberCO,
+} from "./utils";
+
+describe("búsqueda de texto", () => {
+  it("normaliza acentos y busca todos los términos sin distinguir el orden", () => {
+    expect(coincideBusqueda("RODAMIENTO trasero", "Rodamiento Traséro")).toBe(true);
+    expect(coincideBusqueda("banda retenedor", "Retenedor de banda")).toBe(true);
+    expect(coincideBusqueda("sin coincidencia", "Rodamiento")).toBe(false);
+  });
+});
 
 describe("parseNumberCO para precios", () => {
   it("interpreta puntos decimales y comas decimales sin perder los centavos", () => {

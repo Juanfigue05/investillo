@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from "react";
 import { Layout } from "@/components/Layout";
 import {
   useGetInventario,
@@ -181,6 +181,7 @@ export default function Inventario() {
   const [grupoCompraSeleccionadoId, setGrupoCompraSeleccionadoId] = useState("");
 
   const [search, setSearch] = useState("");
+  const searchDiferida = useDeferredValue(search);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [sortCol, setSortCol] = useState<SortCol>("nombre");
@@ -573,7 +574,7 @@ export default function Inventario() {
     return (productosTodos.length ? productosTodos : productos || [])
       .filter((p) => {
         const matchSearch =
-          coincideBusqueda(search, p.nombre, p.codigo, p.marca, p.tipo, p.referencia, p.adicional);
+          coincideBusqueda(searchDiferida, p.nombre, p.codigo, p.marca, p.tipo, p.referencia, p.adicional);
         const matchMarca =
           filters.marcas.length === 0 || filters.marcas.includes(p.marca || "");
         const matchTipo =
@@ -602,7 +603,7 @@ export default function Inventario() {
         if (av > bv) return sortDir === "asc" ? 1 : -1;
         return 0;
       });
-  }, [productos, productosTodos, search, filters, sortCol, sortDir]);
+  }, [productos, productosTodos, searchDiferida, filters, sortCol, sortDir]);
 
   const totalPages = Math.max(
     1,

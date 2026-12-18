@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo, useDeferredValue } from "react";
 import { createPortal } from "react-dom";
 import { Calculator, Minus, X, Plus, ShoppingCart } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,10 +18,12 @@ import {
 } from "@/components/ui/dialog";
 import { encolarOperacion, esFalloDeRed } from "@/lib/offline-db";
 import {
-  coincideBusqueda,
+  coincideConTerminosBusqueda,
+  crearTerminosBusqueda,
   fechaHoyColombia,
   formatCurrency,
   formatCurrencyDecimal,
+  normalizarTextoBusqueda,
 } from "@/lib/utils";
 import { toast } from "@/hooks/use-toast";
 import { crearVentaDiariaDesdeConsulta } from "@/lib/venta-desde-consulta";
@@ -31,6 +33,8 @@ interface LineaConsulta {
   productoId: string;
   cantidad: string;
 }
+
+const MAX_VISIBLE_PRODUCTOS = 50;
 
 function nuevaLineaConsulta(): LineaConsulta {
   return { id: crypto.randomUUID(), productoId: "", cantidad: "1" };
@@ -52,6 +56,41 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const portalRef = useRef<HTMLDivElement | null>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
+  const productosPorId = useMemo(
+    () => new Map((productos || []).map((producto) => [String(producto.id), producto])),
+    [productos],
+  );
+  const productosIndexados = useMemo(
+    () => (productos || []).map((producto) => ({
+      producto,
+      texto: normalizarTextoBusqueda([
+        producto.nombre,
+        producto.codigo,
+        producto.marca,
+        producto.tipo,
+        producto.referencia,
+        producto.adicional,
+      ].filter(Boolean).join(" ")),
+    })),
+    [productos],
+  );
+  const busquedaActiva = dropdownOpen === null ? "" : busquedas[dropdownOpen] || "";
+  const busquedaDiferida = useDeferredValue(busquedaActiva);
+  const terminosBusqueda = useMemo(
+    () => crearTerminosBusqueda(busquedaDiferida),
+    [busquedaDiferida],
+  );
+  const resultadosBusqueda = useMemo(() => {
+    if (dropdownOpen === null || !busquedaActiva.trim()) return { productos: [] as any[], total: 0 };
+    const coincidencias = productosIndexados
+      .filter(({ texto }) => coincideConTerminosBusqueda(terminosBusqueda, texto))
+      .map(({ producto }) => producto);
+    return {
+      productos: coincidencias.slice(0, MAX_VISIBLE_PRODUCTOS),
+      total: coincidencias.length,
+    };
+  }, [dropdownOpen, busquedaActiva, productosIndexados, terminosBusqueda]);
+  const resultadosAlDia = busquedaActiva === busquedaDiferida;
 
   useEffect(() => {
     const closeWhenOtherPanelOpens = (event: Event) => {
@@ -272,15 +311,8 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
     }
   };
 
-  const filteredProductos = (i: number) => {
-    const q = busquedas[i] || "";
-    return (productos || []).filter((p) =>
-      coincideBusqueda(q, p.nombre, p.codigo, p.marca, p.tipo, p.referencia, p.adicional),
-    );
-  };
-
   const calcLine = (linea: LineaConsulta) => {
-    const prod = productos?.find((p) => String(p.id) === linea.productoId);
+    const prod = productosPorId.get(linea.productoId);
     if (!prod) return null;
     const cant = parseFloat(linea.cantidad) || 1;
     return {
@@ -397,7 +429,8 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
       <div className="px-4 pb-2 space-y-2 overflow-y-auto flex-1 min-h-0">
         {lineas.map((linea, i) => {
           const calc = calcLine(linea);
-          const opts = filteredProductos(i);
+          const opts = dropdownOpen === i ? resultadosBusqueda.productos : [];
+          const totalOpciones = dropdownOpen === i ? resultadosBusqueda.total : 0;
           const hasQ = Boolean(busquedas[i]?.trim());
           const cant = parseFloat(linea.cantidad) || 1;
 
@@ -490,10 +523,16 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
                   style={{ position: "fixed", top: dropdownPos.top, bottom: dropdownPos.bottom, left: dropdownPos.left, width: dropdownPos.width, zIndex: 9999 }}
                   className="bg-card border border-border rounded-lg shadow-2xl overflow-hidden max-h-[60vh] overflow-y-auto"
                 >
-                  <p className="sticky top-0 z-10 bg-card px-3 py-1 text-[10px] text-muted-foreground border-b border-border">
-                    {opts.length} resultado{opts.length === 1 ? "" : "s"}
-                  </p>
-                  {opts.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">Sin resultados</p> : opts.map((p) => (
+                  {!resultadosAlDia ? (
+                    <p className="px-3 py-3 text-sm text-muted-foreground">Buscando...</p>
+                  ) : (
+                    <>
+                      <p className="sticky top-0 z-10 bg-card px-3 py-1 text-[10px] text-muted-foreground border-b border-border">
+                        {totalOpciones > opts.length
+                          ? `Mostrando ${opts.length} de ${totalOpciones} resultados`
+                          : `${totalOpciones} resultado${totalOpciones === 1 ? "" : "s"}`}
+                      </p>
+                      {opts.length === 0 ? <p className="px-3 py-3 text-sm text-muted-foreground">Sin resultados</p> : opts.map((p) => (
                     <button
                       key={p.id}
                       type="button"
@@ -503,6 +542,13 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
                       <span className="block break-words font-medium text-foreground">{p.nombre}</span>
                     </button>
                   ))}
+                      {totalOpciones > opts.length && (
+                        <p className="border-t border-border px-3 py-2 text-center text-xs text-muted-foreground">
+                          Escribe más para acotar la búsqueda.
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>,
                 document.body
               )}

@@ -1,7 +1,12 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo, useDeferredValue } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
-import { coincideBusqueda, formatCurrencyDecimal } from "@/lib/utils";
+import {
+  coincideConTerminosBusqueda,
+  crearTerminosBusqueda,
+  formatCurrencyDecimal,
+  normalizarTextoBusqueda,
+} from "@/lib/utils";
 import {
   cargarIdsRecientes,
   guardarIdReciente,
@@ -26,6 +31,7 @@ export interface ProductoOpcion {
 }
 
 type CampoDetalle = "codigo" | "marca" | "tipo" | "referencia" | "adicional" | "stock";
+const MAX_VISIBLE_OPTIONS = 50;
 
 export function SearchableSelect({
   opciones,
@@ -48,6 +54,8 @@ export function SearchableSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  const [limiteResultados, setLimiteResultados] = useState(MAX_VISIBLE_OPTIONS);
+  const busquedaDiferida = useDeferredValue(busqueda);
   const [idsRecientes, setIdsRecientes] = useState(() =>
     recentKey ? cargarIdsRecientes(recentKey) : [],
   );
@@ -57,22 +65,53 @@ export function SearchableSelect({
   const [dropdownRect, setDropdownRect] = useState<DOMRect | null>(null);
   const [openAbove, setOpenAbove] = useState(false);
 
-  const selected = opciones.find((o) => o.id === value);
+  const selected = useMemo(
+    () => opciones.find((opcion) => opcion.id === value),
+    [opciones, value],
+  );
+  const indiceOpciones = useMemo(
+    () => open ? opciones.map((opcion) => ({
+      opcion,
+      texto: normalizarTextoBusqueda([
+        opcion.nombre,
+        opcion.codigo,
+        opcion.marca,
+        opcion.tipo,
+        opcion.referencia,
+        opcion.adicional,
+      ].filter(Boolean).join(" ")),
+    })) : [],
+    [opciones, open],
+  );
+  const terminosBusqueda = useMemo(
+    () => crearTerminosBusqueda(busquedaDiferida),
+    [busquedaDiferida],
+  );
   const updatePosition = () => {
     if (triggerRef.current) setDropdownRect(triggerRef.current.getBoundingClientRect());
   };
 
-  const coincidencias = opciones.filter((o) =>
-    coincideBusqueda(busqueda, o.nombre, o.codigo, o.marca, o.tipo, o.referencia, o.adicional),
+  const filtered = useMemo(
+    () => ordenarOpcionesConPrioridad(
+      open
+        ? indiceOpciones
+            .filter(({ texto }) => coincideConTerminosBusqueda(terminosBusqueda, texto))
+            .map(({ opcion }) => opcion)
+        : [],
+      idsRecientes,
+      Boolean(recentKey),
+    ),
+    [open, indiceOpciones, terminosBusqueda, idsRecientes, recentKey],
   );
-  const filtered = ordenarOpcionesConPrioridad(
-    coincidencias,
-    idsRecientes,
-    Boolean(recentKey),
-  );
+  const opcionesVisibles = filtered.slice(0, limiteResultados);
+  const resultadosAlDia = busquedaDiferida === busqueda;
   const hayRecientesVisibles = filtered.some((opcion) =>
     idsRecientes.includes(opcion.recentId ?? opcion.id),
   );
+  const actualizarBusqueda = (valor: string) => {
+    setBusqueda(valor);
+    setLimiteResultados(MAX_VISIBLE_OPTIONS);
+  };
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -82,7 +121,7 @@ export function SearchableSelect({
         !(portalRef.current && portalRef.current.contains(target))
       ) {
         setOpen(false);
-        setBusqueda("");
+        actualizarBusqueda("");
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -108,7 +147,7 @@ export function SearchableSelect({
     }
     onChange(id);
     setOpen(false);
-    setBusqueda("");
+    actualizarBusqueda("");
   };
 
   const handleToggle = () => {
@@ -118,7 +157,7 @@ export function SearchableSelect({
       setOpenAbove(rect.bottom + 420 > window.innerHeight && rect.top > 220);
     }
     setOpen((prev) => !prev);
-    if (!open) setBusqueda("");
+    if (!open) actualizarBusqueda("");
   };
 
   return (
@@ -158,12 +197,14 @@ export function SearchableSelect({
               type="text"
               placeholder="Buscar por nombre, código, referencia, tipo o marca..."
               value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
+              onChange={(e) => actualizarBusqueda(e.target.value)}
               className="w-full bg-background border border-border px-3 py-1.5 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none"
             />
           </div>
           <div className="max-h-[51vh] overflow-y-auto">
-            {filtered.length === 0 ? (
+            {!resultadosAlDia ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">Buscando...</p>
+            ) : filtered.length === 0 ? (
               allowCustom && busqueda.trim() ? (
                 <button type="button" onClick={() => handleSelect(busqueda.trim())} className="w-full text-left px-3 py-3 text-sm text-primary hover:bg-muted">
                   Usar “{busqueda.trim()}”
@@ -172,10 +213,12 @@ export function SearchableSelect({
             ) : (
               <>
               <p className="sticky top-0 z-10 bg-card px-3 py-1 text-[10px] text-muted-foreground border-b border-border">
-                {filtered.length} resultado{filtered.length === 1 ? "" : "s"}
+                {filtered.length > opcionesVisibles.length
+                  ? `Mostrando ${opcionesVisibles.length} de ${filtered.length} resultados`
+                  : `${filtered.length} resultado${filtered.length === 1 ? "" : "s"}`}
                 {hayRecientesVisibles && " · usados recientemente primero"}
               </p>
-              {filtered.map((o) => {
+              {opcionesVisibles.map((o) => {
                 const sinStock = o.stockActual === 0;
                 const pocoStock = !sinStock && o.stockActual !== undefined && o.stockMinimo !== undefined && o.stockActual <= o.stockMinimo;
                 const detalles = camposDetalle.flatMap((campo) => {
@@ -221,9 +264,18 @@ export function SearchableSelect({
                   </button>
                 );
               })}
+              {opcionesVisibles.length < filtered.length && (
+                <button
+                  type="button"
+                  onClick={() => setLimiteResultados((actual) => actual + MAX_VISIBLE_OPTIONS)}
+                  className="w-full border-t border-border px-3 py-2.5 text-sm font-medium text-primary hover:bg-muted"
+                >
+                  Mostrar más resultados
+                </button>
+              )}
               </>
             )}
-            {allowCustom && busqueda.trim() && filtered.length > 0 && !selected && (
+            {resultadosAlDia && allowCustom && busqueda.trim() && filtered.length > 0 && !selected && (
               <button type="button" onClick={() => handleSelect(busqueda.trim())} className="w-full text-left px-3 py-3 text-sm text-primary hover:bg-muted border-t border-border">
                 Usar “{busqueda.trim()}”
               </button>

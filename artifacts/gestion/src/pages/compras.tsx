@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo, useDeferredValue } from "react";
 import { Layout } from "@/components/Layout";
 import {
   useGetCompras,
@@ -8,7 +8,16 @@ import {
   useEliminarCompra,
   useGetInventario,
 } from "@workspace/api-client-react";
-import { coincideBusqueda, fechaHoyColombia, formatCurrency, formatCurrencyDecimal, parseNumberCO } from "@/lib/utils";
+import {
+  coincideBusqueda,
+  coincideConTerminosBusqueda,
+  crearTerminosBusqueda,
+  fechaHoyColombia,
+  formatCurrency,
+  formatCurrencyDecimal,
+  normalizarTextoBusqueda,
+  parseNumberCO,
+} from "@/lib/utils";
 import {
   PackageCheck,
   Truck,
@@ -48,6 +57,7 @@ import {
   TIPOS_COMPRA,
   type GrupoCompraPersonalizado,
 } from "@/lib/grupos-compras";
+import { alternarSeleccionEnGrupo } from "@/lib/compras-seleccion";
 
 function agregarFilaOptimista(
   queryClient: any,
@@ -143,6 +153,8 @@ const NOMBRES_MES = [
   "Diciembre",
 ];
 
+const MAX_VISIBLE_PRODUCTOS = 50;
+
 function ProductoAutocomplete({
   productos,
   comprasExistentes,
@@ -161,6 +173,8 @@ function ProductoAutocomplete({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<any | null>(null);
+  const [limiteResultados, setLimiteResultados] = useState(MAX_VISIBLE_PRODUCTOS);
+  const queryDiferida = useDeferredValue(query);
   const [idsRecientes, setIdsRecientes] = useState(() =>
     cargarIdsRecientes("compras-productos-recientes"),
   );
@@ -189,29 +203,77 @@ function ProductoAutocomplete({
     return () => document.removeEventListener("mousedown", onClickOutside);
   }, []);
 
-  const disponibles = productos.filter(
-    (p) =>
-      incluirProductosConCompraPendiente ||
-      !comprasExistentes.some(
-        (c) => c.productoId === p.id && c.estado === "pendiente",
-      ),
+  const idsConCompraPendiente = useMemo(
+    () => new Set(
+      comprasExistentes
+        .filter((compra) => compra.estado === "pendiente")
+        .map((compra) => compra.productoId),
+    ),
+    [comprasExistentes],
   );
+  const productosIndexados = useMemo(
+    () => productos.map((producto) => ({
+      producto,
+      texto: normalizarTextoBusqueda([
+        producto.nombre,
+        producto.codigo,
+        producto.marca,
+        producto.tipo,
+        producto.referencia,
+        producto.adicional,
+      ].filter(Boolean).join(" ")),
+    })),
+    [productos],
+  );
+  const terminosBusqueda = useMemo(
+    () => crearTerminosBusqueda(queryDiferida),
+    [queryDiferida],
+  );
+  const posicionesRecientes = useMemo(
+    () => new Map(idsRecientes.map((id, indice) => [id, indice])),
+    [idsRecientes],
+  );
+  const { filtered, existeProductoConCoincidencia } = useMemo(() => {
+    if (!open) return { filtered: [] as any[], existeProductoConCoincidencia: false };
+    const coincidenciasRecientes: any[] = [];
+    const coincidenciasRestantes: any[] = [];
+    let existe = false;
 
-  const coincidencias = disponibles.filter((p) =>
-    coincideBusqueda(query, p.nombre, p.codigo, p.marca, p.tipo, p.referencia, p.adicional),
-  );
-  const posicionesRecientes = new Map(idsRecientes.map((id, indice) => [id, indice]));
-  const filtered = [...coincidencias].sort((a, b) =>
-    (posicionesRecientes.get(String(a.id)) ?? Number.MAX_SAFE_INTEGER) -
-    (posicionesRecientes.get(String(b.id)) ?? Number.MAX_SAFE_INTEGER),
-  );
-  const existeProductoConCoincidencia = Boolean(query.trim()) && productos.some((p) =>
-    coincideBusqueda(query, p.nombre, p.codigo, p.marca, p.tipo, p.referencia, p.adicional),
-  );
+    for (const { producto, texto } of productosIndexados) {
+      if (!coincideConTerminosBusqueda(terminosBusqueda, texto)) continue;
+      existe = true;
+      if (!incluirProductosConCompraPendiente && idsConCompraPendiente.has(producto.id)) {
+        continue;
+      }
+      if (posicionesRecientes.has(String(producto.id))) coincidenciasRecientes.push(producto);
+      else coincidenciasRestantes.push(producto);
+    }
+
+    coincidenciasRecientes.sort((a, b) =>
+      posicionesRecientes.get(String(a.id))! - posicionesRecientes.get(String(b.id))!,
+    );
+    return {
+      filtered: [...coincidenciasRecientes, ...coincidenciasRestantes],
+      existeProductoConCoincidencia: existe,
+    };
+  }, [
+    open,
+    productosIndexados,
+    terminosBusqueda,
+    incluirProductosConCompraPendiente,
+    idsConCompraPendiente,
+    posicionesRecientes,
+  ]);
+  const resultadosAlDia = queryDiferida === query;
+  const productosVisibles = resultadosAlDia ? filtered.slice(0, limiteResultados) : [];
+  const actualizarQuery = (valor: string) => {
+    setQuery(valor);
+    setLimiteResultados(MAX_VISIBLE_PRODUCTOS);
+  };
 
   const handleSelect = (p: any) => {
     setSelected(p);
-    setQuery(p.nombre);
+    actualizarQuery(p.nombre);
     setOpen(false);
     setIdsRecientes((actuales) =>
       guardarIdReciente("compras-productos-recientes", String(p.id), actuales),
@@ -221,7 +283,7 @@ function ProductoAutocomplete({
 
   const handleClear = () => {
     setSelected(null);
-    setQuery("");
+    actualizarQuery("");
     setOpen(false);
     onSelect(null);
   };
@@ -234,7 +296,7 @@ function ProductoAutocomplete({
           placeholder="Buscar por nombre, código, referencia, tipo o marca..."
           value={query}
           onChange={(e) => {
-            setQuery(e.target.value);
+            actualizarQuery(e.target.value);
             setSelected(null);
             onSelect(null);
             setOpen(true);
@@ -254,7 +316,9 @@ function ProductoAutocomplete({
       </div>
       {open && (query.trim().length > 0 || idsRecientes.length > 0) && (
         <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-2xl overflow-hidden max-h-[60vh] overflow-y-auto">
-          {filtered.length === 0 ? (
+          {!resultadosAlDia ? (
+            <p className="p-3 text-center text-sm text-muted-foreground">Buscando...</p>
+          ) : filtered.length === 0 ? (
             <div className="p-3 text-center">
               <p className="text-muted-foreground text-sm">
                 {!query.trim()
@@ -281,10 +345,12 @@ function ProductoAutocomplete({
           ) : (
             <>
             <p className="sticky top-0 z-10 bg-card px-4 py-1 text-[10px] text-muted-foreground border-b border-border">
-              {filtered.length} resultado{filtered.length === 1 ? "" : "s"}
+              {filtered.length > productosVisibles.length
+                ? `Mostrando ${productosVisibles.length} de ${filtered.length} resultados`
+                : `${filtered.length} resultado${filtered.length === 1 ? "" : "s"}`}
               {filtered.some((producto) => idsRecientes.includes(String(producto.id))) && " · usados recientemente primero"}
             </p>
-            {filtered.map((p) => {
+            {productosVisibles.map((p) => {
               const detalle = [p.tipo, p.marca, p.referencia ? `Ref: ${p.referencia}` : ""]
                 .filter(Boolean)
                 .join(" · ");
@@ -314,6 +380,15 @@ function ProductoAutocomplete({
                 </button>
               );
             })}
+            {productosVisibles.length < filtered.length && (
+              <button
+                type="button"
+                onClick={() => setLimiteResultados((actual) => actual + MAX_VISIBLE_PRODUCTOS)}
+                className="w-full border-t border-border px-4 py-2.5 text-sm font-medium text-primary hover:bg-muted"
+              >
+                Mostrar más resultados
+              </button>
+            )}
             </>
           )}
         </div>
@@ -783,6 +858,10 @@ export default function Compras() {
 
   const handleEliminar = (id: number) => {
     setDeleteCompraId(id);
+  };
+
+  const alternarSeleccionGrupo = (ids: number[]) => {
+    setSeleccionadas((actuales) => alternarSeleccionEnGrupo(actuales, ids));
   };
 
   const pendientes = compras?.filter((c) => c.estado === "pendiente") || [];
@@ -1730,6 +1809,11 @@ export default function Compras() {
                         producto?.referencia,
                       ].some((valor) => String(valor || "").toLowerCase().includes(texto));
                     });
+                    const idsGrupo = comprasGrupo.map((compra) => compra.id);
+                    const grupoSeleccionadoCompleto =
+                      idsGrupo.length > 0 &&
+                      idsGrupo.every((id) => seleccionadas.includes(id));
+                    const filtroGrupoActivo = Boolean(buscarPorGrupo[grupo.key]?.trim());
                     return (
                       <section
                         key={grupo.key}
@@ -1746,48 +1830,85 @@ export default function Compras() {
                           }
                         }}
                       >
-                        {modoPendientes !== "todos" && (
-                          <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                              <h4 className="font-semibold text-foreground">{grupo.titulo}</h4>
-                              <p className="text-xs text-muted-foreground">{grupo.compras.length} pedido(s)</p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {modoPendientes === "personalizados" && (
-                                <input
-                                  type="search"
-                                  value={buscarPorGrupo[grupo.key] || ""}
-                                  onChange={(e) => setBuscarPorGrupo((actual) => ({ ...actual, [grupo.key]: e.target.value }))}
-                                  placeholder={`Buscar en ${grupo.titulo}`}
-                                  aria-label={`Buscar productos en ${grupo.titulo}`}
-                                  className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-xs sm:w-56"
-                                />
-                              )}
-                              {grupo.personalizado && (
-                                <>
-                                  <button type="button" onClick={() => abrirCrearGrupo(grupo.personalizado)} title="Editar grupo" aria-label={`Editar ${grupo.titulo}`} className="rounded-lg border border-border p-2 text-muted-foreground hover:text-primary">
-                                    <Pencil className="h-4 w-4" />
-                                  </button>
-                                  <button type="button" onClick={() => eliminarGrupo(grupo.personalizado!)} title="Eliminar grupo" aria-label={`Eliminar ${grupo.titulo}`} className="rounded-lg border border-border p-2 text-muted-foreground hover:text-destructive">
-                                    <Trash2 className="h-4 w-4" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
+                        <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <h4 className="font-semibold text-foreground">{grupo.titulo}</h4>
+                            <p className="text-xs text-muted-foreground">{comprasGrupo.length} de {grupo.compras.length} pedido(s)</p>
                           </div>
-                        )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {modoPendientes === "personalizados" && (
+                              <input
+                                type="search"
+                                value={buscarPorGrupo[grupo.key] || ""}
+                                onChange={(e) => setBuscarPorGrupo((actual) => ({ ...actual, [grupo.key]: e.target.value }))}
+                                placeholder={`Buscar en ${grupo.titulo}`}
+                                aria-label={`Buscar productos en ${grupo.titulo}`}
+                                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-xs sm:w-56"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => alternarSeleccionGrupo(idsGrupo)}
+                              disabled={idsGrupo.length === 0}
+                              aria-label={grupoSeleccionadoCompleto ? `Quitar selección de ${grupo.titulo}` : `Seleccionar ${filtroGrupoActivo ? "resultados" : "todos"} en ${grupo.titulo}`}
+                              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-300"
+                            >
+                              {grupoSeleccionadoCompleto
+                                ? "Quitar selección"
+                                : filtroGrupoActivo
+                                  ? "Seleccionar resultados"
+                                  : "Seleccionar todos"}
+                            </button>
+                            {grupo.personalizado && (
+                              <>
+                                <button type="button" onClick={() => abrirCrearGrupo(grupo.personalizado)} title="Editar grupo" aria-label={`Editar ${grupo.titulo}`} className="rounded-lg border border-border p-2 text-muted-foreground hover:text-primary">
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                                <button type="button" onClick={() => eliminarGrupo(grupo.personalizado!)} title="Eliminar grupo" aria-label={`Eliminar ${grupo.titulo}`} className="rounded-lg border border-border p-2 text-muted-foreground hover:text-destructive">
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
                         {comprasGrupo.length === 0 ? (
                           <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
                             No hay productos que coincidan con la búsqueda del grupo.
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
-                            {comprasGrupo.map((compra) => (
+                            {comprasGrupo.map((compra) => {
+                              const seleccionada = seleccionadas.includes(compra.id);
+                              return (
                     <div
                       key={compra.id}
-                      className="bg-card rounded-xl border border-destructive/40 shadow-md overflow-hidden"
+                      className={`overflow-hidden rounded-xl border shadow-md transition-colors ${
+                        seleccionada
+                          ? "border-emerald-500/60 bg-emerald-50/20 dark:bg-emerald-950/10"
+                          : "border-destructive/40 bg-card"
+                      }`}
                     >
-                      <div className="p-3 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                      <div className="relative flex flex-col items-start justify-between gap-3 p-3 pl-12 md:flex-row md:items-center">
+                        <button
+                          type="button"
+                          aria-pressed={seleccionada}
+                          aria-label={`${seleccionada ? "Quitar selección de" : "Seleccionar"} ${compra.productoNombre} para registrar llegada en lote`}
+                          title="Seleccionar para llegada en lote"
+                          onClick={() => setSeleccionadas((actuales) =>
+                            actuales.includes(compra.id)
+                              ? actuales.filter((id) => id !== compra.id)
+                              : [...actuales, compra.id],
+                          )}
+                          className={`absolute inset-y-0 left-0 w-9 border-r-4 transition-colors ${
+                            seleccionada
+                              ? "border-emerald-500 bg-emerald-100/80 dark:bg-emerald-900/40"
+                              : "border-transparent bg-muted/20 hover:bg-emerald-50/70 dark:hover:bg-emerald-900/20"
+                          }`}
+                        >
+                          <span className="sr-only">
+                            {seleccionada ? "Seleccionado" : "No seleccionado"}
+                          </span>
+                        </button>
                         <div className="flex items-center gap-3 flex-1 min-w-0">
                         {modoPendientes === "personalizados" && grupo.personalizado && (
                           <button
@@ -1804,20 +1925,6 @@ export default function Compras() {
                             <GripVertical className="h-5 w-5" />
                           </button>
                         )}
-                          <input
-                            type="checkbox"
-                            checked={seleccionadas.includes(compra.id)}
-                            onChange={(e) =>
-                              setSeleccionadas((prev) =>
-                                e.target.checked && !prev.includes(compra.id)
-                                  ? [...prev, compra.id]
-                                  : e.target.checked
-                                    ? prev
-                                  : prev.filter((id) => id !== compra.id),
-                              )
-                            }
-                            className="accent-primary w-4 h-4 flex-shrink-0"
-                          />
                           <div className="w-10 h-10 rounded-full flex items-center justify-center bg-destructive/10 flex-shrink-0">
                             <Truck className="w-5 h-5 text-destructive" />
                           </div>
@@ -2077,7 +2184,8 @@ export default function Compras() {
                         </div>
                       )}
                     </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </section>

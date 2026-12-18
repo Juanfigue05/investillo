@@ -49,11 +49,25 @@ export function ordenarOpcionesRecientes<T extends { id: string; recentId?: stri
   opciones: T[],
   idsRecientes: string[],
 ): T[] {
-  const posiciones = new Map(idsRecientes.map((id, indice) => [id, indice]));
-  return [...opciones].sort((a, b) =>
-    (posiciones.get(a.recentId ?? a.id) ?? Number.MAX_SAFE_INTEGER) -
-    (posiciones.get(b.recentId ?? b.id) ?? Number.MAX_SAFE_INTEGER),
-  );
+  const opcionesPorId = new Map<string, T[]>();
+  for (const opcion of opciones) {
+    const id = opcion.recentId ?? opcion.id;
+    const coincidencias = opcionesPorId.get(id);
+    if (coincidencias) coincidencias.push(opcion);
+    else opcionesPorId.set(id, [opcion]);
+  }
+
+  const recientes: T[] = [];
+  const idsYaIncluidos = new Set<string>();
+  for (const id of idsRecientes) {
+    if (idsYaIncluidos.has(id)) continue;
+    idsYaIncluidos.add(id);
+    recientes.push(...(opcionesPorId.get(id) ?? []));
+  }
+  return [
+    ...recientes,
+    ...opciones.filter((opcion) => !idsYaIncluidos.has(opcion.recentId ?? opcion.id)),
+  ];
 }
 
 export function ordenarOpcionesConPrioridad<
