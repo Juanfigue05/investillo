@@ -23,6 +23,7 @@ import {
   FolderPlus,
   Pencil,
   Trash2,
+  GripVertical,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { encolarOperacion, esFalloDeRed, obtenerIdOperacionOffline } from "@/lib/offline-db";
@@ -37,6 +38,16 @@ import {
   cargarIdsRecientes,
   guardarIdReciente,
 } from "@/lib/recent-options";
+import {
+  asignarProductoAGrupo,
+  clasificarTipoCompra,
+  compararComprasPorExistenciasYNombre,
+  compararGruposCompra,
+  guardarGruposCompra,
+  leerGruposCompra,
+  TIPOS_COMPRA,
+  type GrupoCompraPersonalizado,
+} from "@/lib/grupos-compras";
 
 function agregarFilaOptimista(
   queryClient: any,
@@ -71,12 +82,6 @@ interface PrecioConfirmModal {
 
 const API = "/api";
 
-interface GrupoCompraPersonalizado {
-  id: string;
-  nombre: string;
-  productosIds: number[];
-}
-
 interface ProductoNuevoCompra {
   nombre: string;
   codigo: string;
@@ -85,26 +90,6 @@ interface ProductoNuevoCompra {
   referencia: string;
   precioCompra: string;
   precioVentaSinIva: string;
-}
-
-const GRUPOS_COMPRA_STORAGE_KEY = "compras-grupos-personalizados-v1";
-
-function cargarGruposCompra(): GrupoCompraPersonalizado[] {
-  try {
-    const guardados = localStorage.getItem(GRUPOS_COMPRA_STORAGE_KEY);
-    if (!guardados) return [];
-    const parsed: unknown = JSON.parse(guardados);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((grupo): grupo is GrupoCompraPersonalizado =>
-      typeof grupo?.id === "string" &&
-      typeof grupo?.nombre === "string" &&
-      Array.isArray(grupo?.productosIds) &&
-      grupo.productosIds.every((id: unknown) => Number.isSafeInteger(id) && Number(id) > 0),
-    );
-  } catch (error) {
-    console.warn("No se pudieron leer los grupos personalizados de Compras.", error);
-    return [];
-  }
 }
 
 function formatearDineroCampo(value: string) {
@@ -352,7 +337,7 @@ export default function Compras() {
   const crearProductoMutation = useCrearProducto();
   const eliminarMutation = useEliminarCompra();
   const [modoPendientes, setModoPendientes] = useState<"todos" | "tipo" | "personalizados" | "filtros">("todos");
-  const [gruposCompra, setGruposCompra] = useState(cargarGruposCompra);
+  const [gruposCompra, setGruposCompra] = useState(leerGruposCompra);
   const [grupoModalAbierto, setGrupoModalAbierto] = useState(false);
   const [grupoEditandoId, setGrupoEditandoId] = useState<string | null>(null);
   const [grupoNombreBorrador, setGrupoNombreBorrador] = useState("");
@@ -361,6 +346,8 @@ export default function Compras() {
   const [buscarPorGrupo, setBuscarPorGrupo] = useState<Record<string, string>>({});
   const [productoNuevoAbierto, setProductoNuevoAbierto] = useState(false);
   const [productoNuevoId, setProductoNuevoId] = useState<number | null>(null);
+  const [grupoProductoNuevoId, setGrupoProductoNuevoId] = useState("");
+  const [grupoAgregarSeleccionadoId, setGrupoAgregarSeleccionadoId] = useState("");
   const [errorProductoNuevo, setErrorProductoNuevo] = useState("");
   const [productoNuevo, setProductoNuevo] = useState<ProductoNuevoCompra>({
     nombre: "",
@@ -374,11 +361,25 @@ export default function Compras() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(GRUPOS_COMPRA_STORAGE_KEY, JSON.stringify(gruposCompra));
+      guardarGruposCompra(gruposCompra);
     } catch (error) {
       console.error("No se pudieron guardar los grupos personalizados de Compras.", error);
     }
   }, [gruposCompra]);
+
+  const asignarProductoAGrupoLocal = (productoId: number, grupoId: string | null) => {
+    try {
+      const actualizados = asignarProductoAGrupo(gruposCompra, productoId, grupoId);
+      guardarGruposCompra(actualizados);
+      setGruposCompra(actualizados);
+    } catch (error) {
+      toast({
+        title: "No se pudo asignar el grupo",
+        description: error instanceof Error ? error.message : String(error),
+        variant: "destructive",
+      });
+    }
+  };
 
   const abrirCrearGrupo = (grupo?: GrupoCompraPersonalizado) => {
     setGrupoEditandoId(grupo?.id ?? null);
@@ -427,6 +428,7 @@ export default function Compras() {
       precioVentaSinIva: "",
     });
     setProductoNuevoId(null);
+    setGrupoProductoNuevoId("");
     setErrorProductoNuevo("");
     setProductoNuevoAbierto(true);
   };
@@ -440,6 +442,10 @@ export default function Compras() {
     let productoYaCreado = productoNuevoId !== null;
     try {
       let productoId = productoNuevoId;
+      if (gruposCompra.length > 0 && !grupoProductoNuevoId) {
+        setErrorProductoNuevo("Selecciona el grupo personalizado para este producto.");
+        return;
+      }
       if (productoId === null) {
         const creado = await crearProductoMutation.mutateAsync({
           data: {
@@ -462,9 +468,13 @@ export default function Compras() {
       }
 
       await crearMutation.mutateAsync({ data: { productoId } });
+      if (productoId !== null && grupoProductoNuevoId) {
+        asignarProductoAGrupoLocal(productoId, grupoProductoNuevoId);
+      }
       await queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
       setProductoNuevoAbierto(false);
       setProductoNuevoId(null);
+      setGrupoProductoNuevoId("");
       setShowAddForm(false);
       toast({ title: "Producto creado y agregado a Compras" });
     } catch (error) {
@@ -703,7 +713,12 @@ export default function Compras() {
       alert("Selecciona un producto");
       return;
     }
+    if (gruposCompra.length > 0 && !grupoAgregarSeleccionadoId) {
+      toast({ title: "Selecciona un grupo personalizado", variant: "destructive" });
+      return;
+    }
     const payloadCompra = { productoId: productoSeleccionado };
+    const grupoId = grupoAgregarSeleccionadoId || null;
     const prod = productos?.find((p: any) => p.id === productoSeleccionado);
 
     agregarFilaOptimista(queryClient, ["/api/compras"], {
@@ -720,15 +735,19 @@ export default function Compras() {
       { data: payloadCompra },
       {
         onSuccess: () => {
+          if (grupoId) asignarProductoAGrupoLocal(productoSeleccionado, grupoId);
           queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
           setShowAddForm(false);
           setProductoSeleccionado(null);
+          setGrupoAgregarSeleccionadoId("");
         },
         onError: async (error) => {
           if (esOperacionEncoladaOffline(error)) {
             queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
             setShowAddForm(false);
             setProductoSeleccionado(null);
+            if (grupoId) asignarProductoAGrupoLocal(productoSeleccionado, grupoId);
+            setGrupoAgregarSeleccionadoId("");
             return;
           }
           if (esOperacionOfflineNoGuardada(error)) return;
@@ -753,8 +772,10 @@ export default function Compras() {
             description:
               "Esta orden de compra se sincronizará automáticamente cuando vuelva internet.",
           });
+          if (grupoId) asignarProductoAGrupoLocal(productoSeleccionado, grupoId);
           setShowAddForm(false);
           setProductoSeleccionado(null);
+          setGrupoAgregarSeleccionadoId("");
         },
       },
     );
@@ -800,11 +821,12 @@ export default function Compras() {
     if (modoPendientes === "tipo") {
       const porTipo = new Map<string, typeof pendientesFiltrados>();
       pendientesFiltrados.forEach((compra) => {
-        const tipo = productosPorId.get(compra.productoId)?.tipo?.trim() || "Sin tipo";
+        const tipo = clasificarTipoCompra(productosPorId.get(compra.productoId)?.tipo);
         porTipo.set(tipo, [...(porTipo.get(tipo) ?? []), compra]);
       });
+      const ordenTipos = [...TIPOS_COMPRA.map((grupo) => grupo.nombre), "Varios"];
       return [...porTipo.entries()]
-        .sort(([a], [b]) => a.localeCompare(b, "es"))
+        .sort(([a], [b]) => ordenTipos.indexOf(a) - ordenTipos.indexOf(b))
         .map(([titulo, items]) => ({ key: `tipo-${titulo}`, titulo, compras: items }));
     }
 
@@ -815,7 +837,7 @@ export default function Compras() {
         titulo: string;
         compras: typeof pendientesFiltrados;
         personalizado?: GrupoCompraPersonalizado;
-      }> = gruposCompra.map((grupo) => {
+      }> = [...gruposCompra].sort(compararGruposCompra).map((grupo) => {
         grupo.productosIds.forEach((id) => productosAgrupados.add(id));
         return {
           key: grupo.id,
@@ -851,7 +873,10 @@ export default function Compras() {
     }
 
     return [{ key: "todos", titulo: "Todos los pedidos", compras: pendientesFiltrados }];
-  })();
+  })().map((grupo) => ({
+    ...grupo,
+    compras: [...grupo.compras].sort(compararComprasPorExistenciasYNombre),
+  }));
 
   const llegadosFiltrados = buscarHistorial.trim()
     ? llegados.filter(
@@ -1295,6 +1320,7 @@ export default function Compras() {
               onClick={() => {
                 setShowAddForm(!showAddForm);
                 setProductoSeleccionado(null);
+                setGrupoAgregarSeleccionadoId("");
               }}
               className="flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-all shadow-md text-sm"
             >
@@ -1543,9 +1569,25 @@ export default function Compras() {
                 onSelect={(id) => setProductoSeleccionado(id)}
                 onCreateNew={abrirCrearProducto}
               />
+              {gruposCompra.length > 0 && (
+                <label className="w-full text-xs font-medium text-muted-foreground sm:max-w-xs">
+                  Grupo personalizado
+                  <select
+                    value={grupoAgregarSeleccionadoId}
+                    onChange={(event) => setGrupoAgregarSeleccionadoId(event.target.value)}
+                    required
+                    className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground"
+                  >
+                    <option value="">Selecciona un grupo</option>
+                    {[...gruposCompra].sort(compararGruposCompra).map((grupo) => (
+                      <option key={grupo.id} value={grupo.id}>{grupo.nombre}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button
                 onClick={handleAddManual}
-                disabled={crearMutation.isPending || !productoSeleccionado}
+                disabled={crearMutation.isPending || !productoSeleccionado || (gruposCompra.length > 0 && !grupoAgregarSeleccionadoId)}
                 className="px-5 py-2.5 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-all disabled:opacity-50 text-sm whitespace-nowrap"
               >
                 {crearMutation.isPending ? "Agregando..." : "Agregar"}
@@ -1621,6 +1663,46 @@ export default function Compras() {
                         <FolderPlus className="h-3.5 w-3.5" />
                         Crear grupo
                       </button>
+                      {gruposCompra.some((grupo) =>
+                        !pendientes.some((compra) => grupo.productosIds.includes(compra.productoId)),
+                      ) && (
+                        <details className="relative text-xs">
+                          <summary className="cursor-pointer rounded-lg border border-border px-3 py-2 text-muted-foreground">
+                            Administrar grupos vacíos
+                          </summary>
+                          <div className="absolute right-0 z-20 mt-2 min-w-64 space-y-2 rounded-xl border border-border bg-card p-3 shadow-xl">
+                            {gruposCompra
+                              .filter((grupo) =>
+                                !pendientes.some((compra) => grupo.productosIds.includes(compra.productoId)),
+                              )
+                              .sort(compararGruposCompra)
+                              .map((grupo) => (
+                                <div
+                                  key={grupo.id}
+                                  className="flex items-center justify-between gap-3 rounded-md"
+                                  onDragOver={(event) => event.preventDefault()}
+                                  onDrop={(event) => {
+                                    event.preventDefault();
+                                    const productoId = Number(event.dataTransfer.getData("text/producto-id"));
+                                    if (Number.isSafeInteger(productoId) && productoId > 0) {
+                                      asignarProductoAGrupoLocal(productoId, grupo.id);
+                                    }
+                                  }}
+                                >
+                                  <span className="truncate">{grupo.nombre}</span>
+                                  <div className="flex gap-1">
+                                    <button type="button" onClick={() => abrirCrearGrupo(grupo)} aria-label={`Editar ${grupo.nombre}`} className="rounded border border-border p-1.5 hover:text-primary">
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button type="button" onClick={() => eliminarGrupo(grupo)} aria-label={`Eliminar ${grupo.nombre}`} className="rounded border border-border p-1.5 hover:text-destructive">
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                        </details>
+                      )}
                       <span className="text-[11px] text-muted-foreground">Los grupos se guardan en este dispositivo.</span>
                     </>
                   )}
@@ -1635,7 +1717,7 @@ export default function Compras() {
                     <div className="bg-card border border-border rounded-xl px-4 py-8 text-center text-sm text-muted-foreground">
                       No hay productos pendientes que coincidan con la búsqueda.
                     </div>
-                  ) : gruposPendientes.map((grupo) => {
+                  ) : gruposPendientes.filter((grupo) => grupo.compras.length > 0).map((grupo) => {
                     const comprasGrupo = grupo.compras.filter((compra) => {
                       const texto = (buscarPorGrupo[grupo.key] || "").trim().toLowerCase();
                       if (!texto) return true;
@@ -1649,7 +1731,21 @@ export default function Compras() {
                       ].some((valor) => String(valor || "").toLowerCase().includes(texto));
                     });
                     return (
-                      <section key={grupo.key} className="space-y-3">
+                      <section
+                        key={grupo.key}
+                        className="space-y-3"
+                        onDragOver={(event) => {
+                          if (modoPendientes === "personalizados" && grupo.personalizado) event.preventDefault();
+                        }}
+                        onDrop={(event) => {
+                          if (modoPendientes !== "personalizados" || !grupo.personalizado) return;
+                          event.preventDefault();
+                          const productoId = Number(event.dataTransfer.getData("text/producto-id"));
+                          if (Number.isSafeInteger(productoId) && productoId > 0) {
+                            asignarProductoAGrupoLocal(productoId, grupo.personalizado.id);
+                          }
+                        }}
+                      >
                         {modoPendientes !== "todos" && (
                           <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
@@ -1682,7 +1778,7 @@ export default function Compras() {
                         )}
                         {comprasGrupo.length === 0 ? (
                           <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                            {grupo.compras.length === 0 ? "Aún no hay pedidos en este grupo." : "No hay productos que coincidan con la búsqueda del grupo."}
+                            No hay productos que coincidan con la búsqueda del grupo.
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
@@ -1692,7 +1788,22 @@ export default function Compras() {
                       className="bg-card rounded-xl border border-destructive/40 shadow-md overflow-hidden"
                     >
                       <div className="p-3 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
-                        <div className="flex items-center gap-4 flex-1 min-w-0">
+                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                        {modoPendientes === "personalizados" && grupo.personalizado && (
+                          <button
+                            type="button"
+                            draggable
+                            onDragStart={(event) => {
+                              event.dataTransfer.setData("text/producto-id", String(compra.productoId));
+                              event.dataTransfer.effectAllowed = "move";
+                            }}
+                            title="Arrastra para mover a otro grupo"
+                            aria-label={`Mover ${compra.productoNombre} a otro grupo`}
+                            className="cursor-grab touch-none rounded-lg p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                          >
+                            <GripVertical className="h-5 w-5" />
+                          </button>
+                        )}
                           <input
                             type="checkbox"
                             checked={seleccionadas.includes(compra.id)}
@@ -1723,6 +1834,19 @@ export default function Compras() {
                             </p>
                           </div>
                         </div>
+                        {modoPendientes === "personalizados" && (
+                          <select
+                            aria-label={`Grupo de ${compra.productoNombre}`}
+                            value={gruposCompra.find((grupo) => grupo.productosIds.includes(compra.productoId))?.id || ""}
+                            onChange={(event) => asignarProductoAGrupoLocal(compra.productoId, event.target.value || null)}
+                            className="max-w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs md:max-w-44"
+                          >
+                            <option value="">Sin grupo</option>
+                            {[...gruposCompra].sort(compararGruposCompra).map((grupo) => (
+                              <option key={grupo.id} value={grupo.id}>{grupo.nombre}</option>
+                            ))}
+                          </select>
+                        )}
                         <div className="flex w-full items-center justify-between gap-3 flex-shrink-0 md:w-auto">
                         <div className="text-center px-2">
                             <p className="text-xs text-muted-foreground">
@@ -2332,6 +2456,7 @@ export default function Compras() {
               <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
                 {(productos || [])
                   .filter((producto) => coincideBusqueda(busquedaProductosGrupo, producto.nombre, producto.codigo, producto.tipo, producto.marca, producto.referencia))
+                  .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }))
                   .map((producto) => (
                     <label key={producto.id} className="flex cursor-pointer items-center gap-3 p-3 hover:bg-muted/40">
                       <input
@@ -2399,6 +2524,23 @@ export default function Compras() {
                   </label>
                 ))}
               </div>
+              {gruposCompra.length > 0 && (
+                <label className="block text-sm font-medium">
+                  Grupo personalizado
+                  <select
+                    value={grupoProductoNuevoId}
+                    onChange={(event) => setGrupoProductoNuevoId(event.target.value)}
+                    required
+                    disabled={productoNuevoId !== null}
+                    className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 disabled:opacity-60"
+                  >
+                    <option value="">Selecciona un grupo</option>
+                    {[...gruposCompra].sort(compararGruposCompra).map((grupo) => (
+                      <option key={grupo.id} value={grupo.id}>{grupo.nombre}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <p className="text-xs text-muted-foreground">Los precios pueden completarse después; el pedido pendiente se crea inmediatamente.</p>
               {!navigator.onLine && <p className="text-sm text-amber-600">Necesitas conexión para crear el producto y su pedido.</p>}
               {errorProductoNuevo && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{errorProductoNuevo}</p>}
@@ -2407,7 +2549,7 @@ export default function Compras() {
                 <button
                   type="button"
                   onClick={() => void crearProductoYAgregarCompra()}
-                  disabled={!productoNuevo.nombre.trim() || !productoNuevo.codigo.trim() || crearProductoMutation.isPending || crearMutation.isPending || !navigator.onLine}
+                  disabled={!productoNuevo.nombre.trim() || !productoNuevo.codigo.trim() || (gruposCompra.length > 0 && !grupoProductoNuevoId) || crearProductoMutation.isPending || crearMutation.isPending || !navigator.onLine}
                   className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
                   {crearProductoMutation.isPending || crearMutation.isPending ? "Guardando..." : productoNuevoId === null ? "Crear y agregar" : "Reintentar agregar pedido"}

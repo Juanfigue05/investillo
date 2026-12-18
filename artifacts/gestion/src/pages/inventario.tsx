@@ -51,6 +51,13 @@ import {
   SearchableSelect,
   type ProductoOpcion,
 } from "@/components/SearchableSelect";
+import {
+  asignarProductoAGrupo,
+  compararGruposCompra,
+  guardarGruposCompra,
+  leerGruposCompra,
+  type GrupoCompraPersonalizado,
+} from "@/lib/grupos-compras";
 
 const API = `${import.meta.env.BASE_URL}api`
   .replace(/\/+/g, "/")
@@ -169,6 +176,9 @@ export default function Inventario() {
   const [vista, setVista] = useState<"productos" | "remachadas">("productos");
   const [showDescuentoRapido, setShowDescuentoRapido] = useState(false);
   const [showHistorialMovimientos, setShowHistorialMovimientos] = useState(false);
+  const [gruposCompraInventario, setGruposCompraInventario] = useState<GrupoCompraPersonalizado[]>([]);
+  const [productoParaGrupoCompra, setProductoParaGrupoCompra] = useState<any | null>(null);
+  const [grupoCompraSeleccionadoId, setGrupoCompraSeleccionadoId] = useState("");
 
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -722,7 +732,20 @@ export default function Inventario() {
     }
   };
 
-  const handleAgregarACompras = (producto: any) => {
+  const asignarGrupoCompra = (productoId: number, grupoId: string | null) => {
+    try {
+      const actualizados = asignarProductoAGrupo(leerGruposCompra(), productoId, grupoId);
+      guardarGruposCompra(actualizados);
+    } catch (error) {
+      toast({
+        title: "No se pudo asignar el grupo",
+        description: error instanceof Error ? error.message : String(error),
+        variant: "destructive",
+      });
+    }
+  };
+
+  const registrarProductoEnCompras = (producto: any, grupoId: string | null) => {
     const yaPendiente = compras?.some(
       (compra) => compra.productoId === producto.id && compra.estado === "pendiente",
     );
@@ -745,11 +768,13 @@ export default function Inventario() {
       { data: payload },
       {
         onSuccess: () => {
+          if (grupoId) asignarGrupoCompra(producto.id, grupoId);
           queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
           toast({ title: "Agregado a Compras", description: producto.nombre });
         },
         onError: async (error) => {
           if (esOperacionEncoladaOffline(error)) {
+            if (grupoId) asignarGrupoCompra(producto.id, grupoId);
             queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
             return;
           }
@@ -768,6 +793,7 @@ export default function Inventario() {
                 endpoint: "/compras",
                 payload,
               });
+              if (grupoId) asignarGrupoCompra(producto.id, grupoId);
               toast({
                 title: "Pedido pendiente de sincronización",
                 description: `${producto.nombre} se agregará a Compras cuando vuelva internet.`,
@@ -796,6 +822,17 @@ export default function Inventario() {
         },
       },
     );
+  };
+
+  const handleAgregarACompras = (producto: any) => {
+    const grupos = leerGruposCompra();
+    setGruposCompraInventario(grupos);
+    if (grupos.length > 0) {
+      setProductoParaGrupoCompra(producto);
+      setGrupoCompraSeleccionadoId("");
+      return;
+    }
+    registrarProductoEnCompras(producto, null);
   };
 
   const handleReactivar = async (id: number) => {
@@ -2615,6 +2652,61 @@ export default function Inventario() {
           {vista === "remachadas" && <RemachadasPanel />}
         </div>
       </div>
+      {productoParaGrupoCompra && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+          onMouseDown={() => setProductoParaGrupoCompra(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="grupo-compra-inventario-titulo"
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-2xl"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id="grupo-compra-inventario-titulo" className="font-bold text-foreground">
+              Agregar a un grupo de Compras
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground break-words">
+              Selecciona dónde organizar {productoParaGrupoCompra.nombre}.
+            </p>
+            <label className="mt-4 block text-sm font-medium">
+              Grupo personalizado
+              <select
+                autoFocus
+                value={grupoCompraSeleccionadoId}
+                onChange={(event) => setGrupoCompraSeleccionadoId(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2"
+              >
+                <option value="">Selecciona un grupo</option>
+                {[...gruposCompraInventario].sort(compararGruposCompra).map((grupo) => (
+                  <option key={grupo.id} value={grupo.id}>{grupo.nombre}</option>
+                ))}
+              </select>
+            </label>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setProductoParaGrupoCompra(null)}
+                className="rounded-lg border border-border px-4 py-2 text-sm"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={!grupoCompraSeleccionadoId || agregarCompraMutation.isPending}
+                onClick={() => {
+                  registrarProductoEnCompras(productoParaGrupoCompra, grupoCompraSeleccionadoId);
+                  setProductoParaGrupoCompra(null);
+                }}
+                className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              >
+                Agregar a Compras
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showDescuentoRapido && (
         <DescuentoRapidoModal
           productos={(productos || []) as any[]}
