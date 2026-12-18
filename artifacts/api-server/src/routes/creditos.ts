@@ -73,69 +73,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 class SaldoCreditoCambiadoError extends Error {}
 class PagosCreditoInconsistentesError extends Error {}
 class AbonoNoEncontradoError extends Error {}
-class CreditoDuplicadoError extends Error {}
-
 const FECHA_INICIO_DESCUENTO_INVENTARIO_CREDITOS = "2026-09-05";
-
-function normalizarReferenciaCredito(valor: string | null | undefined): string {
-  return (valor || "").trim().normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-function esClienteEquivalente(a: string, b: string): boolean {
-  const normalizadoA = normalizarReferenciaCredito(a);
-  const normalizadoB = normalizarReferenciaCredito(b);
-  if (!normalizadoA || !normalizadoB) return false;
-  if (normalizadoA === normalizadoB) return true;
-
-  const anterior = Array.from({ length: normalizadoB.length + 1 }, (_, index) => index);
-  for (let fila = 1; fila <= normalizadoA.length; fila++) {
-    let diagonalAnterior = anterior[0];
-    anterior[0] = fila;
-    for (let columna = 1; columna <= normalizadoB.length; columna++) {
-      const valorAnterior = anterior[columna];
-      anterior[columna] = Math.min(
-        anterior[columna] + 1,
-        anterior[columna - 1] + 1,
-        diagonalAnterior + (normalizadoA[fila - 1] === normalizadoB[columna - 1] ? 0 : 1),
-      );
-      diagonalAnterior = valorAnterior;
-    }
-  }
-  return 1 - anterior[normalizadoB.length] / Math.max(normalizadoA.length, normalizadoB.length) >= 0.85;
-}
-
-async function validarReferenciaCreditoUnica(
-  tx: Tx,
-  tipo: string,
-  concepto: string | null | undefined,
-  nombreCliente: string,
-  excluirId?: number,
-): Promise<void> {
-  const conceptoNormalizado = normalizarReferenciaCredito(concepto);
-  const clienteNormalizado = normalizarReferenciaCredito(nombreCliente);
-  if (!conceptoNormalizado || !clienteNormalizado) return;
-
-  const clave = JSON.stringify([tipo, conceptoNormalizado]);
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${clave}))`);
-
-  const existentes = await tx.select({
-    id: creditosTable.id,
-    concepto: creditosTable.concepto,
-    nombreCliente: creditosTable.nombreCliente,
-  }).from(creditosTable).where(eq(creditosTable.tipo, tipo));
-  const duplicado = existentes.find((credito) =>
-    credito.id !== excluirId &&
-    normalizarReferenciaCredito(credito.concepto) === conceptoNormalizado &&
-    esClienteEquivalente(credito.nombreCliente, nombreCliente),
-  );
-  if (duplicado) {
-    throw new CreditoDuplicadoError(
-      `Ya existe el crédito ${duplicado.concepto} para ${duplicado.nombreCliente}; no se puede repetir la misma referencia.`,
-    );
-  }
-}
 
 function esFechaHistoricaCredito(fechaFactura: string | null | undefined): boolean {
   return Boolean(
@@ -970,12 +908,6 @@ router.post("/", async (req, res) => {
     credito = await db.transaction(async (tx) => {
     let lineasDelCredito: Array<{ id: number }> = [];
       const ventasGeneradas: Array<{ id: number }> = [];
-        await validarReferenciaCreditoUnica(
-          tx,
-          tipo ?? "credito",
-          concepto,
-          nombreCliente,
-        );
       const clienteId = await resolverClienteId(tx, nombreCliente, telefonoCliente);
       const [created] = await tx
       .insert(creditosTable)
@@ -1122,10 +1054,6 @@ router.post("/", async (req, res) => {
     };
     });
   } catch (err) {
-    if (err instanceof CreditoDuplicadoError) {
-      res.status(409).json({ error: err.message });
-      return;
-    }
     res.status(400).json({ error: err instanceof Error ? err.message : "Error al crear el crédito" });
     return;
   }
@@ -1210,13 +1138,6 @@ router.put("/:id", async (req, res) => {
       .where(eq(creditosTable.id, id))
       .for("update");
     if (!creditoActual) throw new Error("Credito no encontrado");
-    await validarReferenciaCreditoUnica(
-      tx,
-      tipo ?? creditoActual.tipo,
-      concepto === undefined ? creditoActual.concepto : concepto,
-      nombreCliente ?? creditoActual.nombreCliente,
-      id,
-    );
     let estadoPagos: Awaited<ReturnType<typeof validarConsistenciaPagos>> | undefined;
     if (Array.isArray(lineas) || fechaFactura !== undefined) {
       estadoPagos = await validarConsistenciaPagos(tx, id);
@@ -1441,10 +1362,6 @@ router.put("/:id", async (req, res) => {
     return { credito: updated, manoObraId, servicioIds, ventasGeneradas };
     });
   } catch (err) {
-    if (err instanceof CreditoDuplicadoError) {
-      res.status(409).json({ error: err.message });
-      return;
-    }
     if (err instanceof PagosCreditoInconsistentesError) {
       res.status(409).json({ error: err.message });
       return;

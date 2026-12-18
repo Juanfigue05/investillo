@@ -90,6 +90,17 @@ export function parseNumberCO(value: string): number {
   return Number(normalizado) || 0;
 }
 
+export function parseCantidad(value: string): number {
+  const normalizado = String(value ?? "").trim().replace(",", ".");
+  if (!normalizado) return 0;
+  const cantidad = Number(normalizado);
+  return Number.isFinite(cantidad) ? cantidad : 0;
+}
+
+export function formatCantidadCO(value: number): string {
+  return new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 }).format(value);
+}
+
 export function formatNumberCO(value: number): string {
   return new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 }).format(value);
 }

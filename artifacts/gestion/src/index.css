@@ -488,9 +488,14 @@ html.light::-webkit-scrollbar-thumb:hover {
     width: 100%;
     margin-bottom: 0.6rem;
     overflow: hidden;
-    border: 1px solid hsl(var(--border));
+    border: 2px solid hsl(var(--border));
     border-radius: 0.75rem;
     background: hsl(var(--card));
+    box-shadow: 0 2px 6px rgb(0 0 0 / 8%);
+  }
+
+  .mobile-card-table tbody tr.print-manoobra-row {
+    display: none !important;
   }
 
   .mobile-card-table td {
@@ -512,6 +517,16 @@ html.light::-webkit-scrollbar-thumb:hover {
     font-weight: 600;
     text-align: left;
     content: attr(data-label);
+  }
+
+  .mobile-card-table td[data-label="Producto"] {
+    display: block;
+    text-align: left;
+  }
+
+  .mobile-card-table td[data-label="Producto"]::before {
+    display: block;
+    margin-bottom: 0.35rem;
   }
 
   .mobile-card-table td:not([data-label])::before,

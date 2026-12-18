@@ -447,7 +447,7 @@ describe("GET /api/creditos/:id", () => {
     expect(respuesta.body.error).toMatch(/no se puede cambiar la cantidad/i);
   });
 
-  it("bloquea referencias exactas repetidas al crear o editar créditos", async () => {
+  it("permite conceptos repetidos en facturas y deja al usuario confirmar coincidencias", async () => {
     const hoy = new Date().toISOString().slice(0, 10);
     const creado = await request(app)
       .post("/api/creditos")
@@ -483,7 +483,8 @@ describe("GET /api/creditos/:id", () => {
           precioCompra: 0,
         }],
       });
-    expect(duplicadoAlCrear.status).toBe(409);
+    expect(duplicadoAlCrear.status).toBe(201);
+    creditosCreados.push(duplicadoAlCrear.body.id as number);
 
     const otroCredito = await request(app)
       .post("/api/creditos")
@@ -509,13 +510,13 @@ describe("GET /api/creditos/:id", () => {
         concepto: "FACTURA UNICA 2026",
         nombreCliente: "Taller Éxito",
       });
-    expect(duplicadoAlEditar.status).toBe(409);
+    expect(duplicadoAlEditar.status).toBe(200);
 
     const persistido = await request(app).get(`/api/creditos/${otroCredito.body.id}`);
-    expect(persistido.body.concepto).toBe("FACTURA-DIFERENTE-2026");
+    expect(persistido.body.concepto).toBe("FACTURA UNICA 2026");
   });
 
-  it("serializa dos creaciones simultáneas con la misma referencia", async () => {
+  it("permite guardar dos facturas simultáneas con la misma referencia", async () => {
     const hoy = new Date().toISOString().slice(0, 10);
     const concepto = `FACTURA-CONCURRENTE-${Date.now()}`;
     const crear = () => request(app)
@@ -536,11 +537,9 @@ describe("GET /api/creditos/:id", () => {
 
     const respuestas = await Promise.all([crear(), crear()]);
     const creados = respuestas.filter((respuesta) => respuesta.status === 201);
-    const rechazados = respuestas.filter((respuesta) => respuesta.status === 409);
     creditosCreados.push(...creados.map((respuesta) => respuesta.body.id as number));
 
-    expect(creados).toHaveLength(1);
-    expect(rechazados).toHaveLength(1);
+    expect(creados).toHaveLength(2);
   });
 
   it("serializa el reordenamiento y la reconstrucción de ventas de un crédito por fecha", async () => {

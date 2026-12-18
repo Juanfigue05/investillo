@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-
-function distribuir(cantidad: number, local: number, bodega: number) {
-  if (local + bodega + 0.0001 < cantidad) throw new Error("No hay existencias suficientes");
-  const cantidadLocal = Math.min(local, cantidad);
-  return { cantidadLocal, cantidadBodega: cantidad - cantidadLocal };
-}
+import { distribuir, validarCantidad } from "./descuentos-inventario.logic";
 
 describe("descuentos de inventario", () => {
   it("descuenta completamente desde Local cuando alcanza", () => {
@@ -17,6 +12,19 @@ describe("descuentos de inventario", () => {
 
   it("rechaza una cantidad mayor al inventario total", () => {
     expect(() => distribuir(4, 1, 2)).toThrow("No hay existencias suficientes");
+  });
+
+  it("distribuye cantidades decimales que no son múltiplos de 0,25", () => {
+    expect(() => validarCantidad(0.35, "producto")).not.toThrow();
+    const resultado = distribuir(0.35, 0.2, 1);
+    expect(resultado.cantidadLocal).toBeCloseTo(0.2);
+    expect(resultado.cantidadBodega).toBeCloseTo(0.15);
+  });
+
+  it("permite cantidades superiores a 10 y rechaza precisión no soportada", () => {
+    expect(() => validarCantidad(12.345, "producto")).not.toThrow();
+    expect(() => validarCantidad(0.1234, "producto")).toThrow(/máximo tres decimales/i);
+    expect(() => validarCantidad(0, "producto")).toThrow(/mayor que cero/i);
   });
 
   it("elimina y restaura exactamente la distribución original", () => {

@@ -11,6 +11,7 @@ import {
   type Existencias,
   type InventarioTransaction,
 } from "../lib/inventario-stock";
+import { distribuir, validarCantidad } from "./descuentos-inventario.logic";
 
 const router = Router();
 const MOTIVOS = ["Producto dañado", "Arreglo para trabajador", "Pérdida", "Consumo interno", "Producto vencido", "Otro"] as const;
@@ -26,18 +27,6 @@ function mapRegistro(row: typeof descuentosInventarioTable.$inferSelect) {
     precioCompra: numeroGuardado(row.precioCompra),
     precioVenta: numeroGuardado(row.precioVenta),
   };
-}
-
-function validarCantidad(cantidad: number, nombre: string) {
-  if (!Number.isFinite(cantidad) || cantidad < 0.25 || cantidad > 10 || Math.abs(cantidad * 4 - Math.round(cantidad * 4)) > 0.0001) {
-    throw new Error(`La cantidad de ${nombre} debe estar entre 0,25 y 10, en pasos de 0,25`);
-  }
-}
-
-function distribuir(cantidad: number, local: number, bodega: number) {
-  if (local + bodega + 0.0001 < cantidad) throw new Error("No hay existencias suficientes");
-  const cantidadLocal = Math.min(local, cantidad);
-  return { cantidadLocal, cantidadBodega: cantidad - cantidadLocal };
 }
 
 async function registrarCambioStock(

@@ -35,6 +35,7 @@ export function SearchableSelect({
   allowCustom = false,
   camposDetalle = ["codigo", "marca", "referencia", "tipo", "adicional", "stock"],
   recentKey,
+  compact = false,
 }: {
   opciones: ProductoOpcion[];
   value: string;
@@ -43,6 +44,7 @@ export function SearchableSelect({
   allowCustom?: boolean;
   camposDetalle?: CampoDetalle[];
   recentKey?: string;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busqueda, setBusqueda] = useState("");
@@ -120,14 +122,17 @@ export function SearchableSelect({
   };
 
   return (
-    <div ref={containerRef} className="relative w-full min-w-[160px]">
+    <div ref={containerRef} className={`relative w-full ${compact ? "min-w-0" : "min-w-[160px]"}`}>
       <button
         ref={triggerRef}
         type="button"
         onClick={handleToggle}
         className="w-full flex items-center justify-between bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none text-left"
       >
-        <span className={selected ? "text-foreground" : "text-muted-foreground"}>
+        <span
+          title={selected?.nombre}
+          className={`min-w-0 truncate ${selected ? "text-foreground" : "text-muted-foreground"}`}
+        >
           {selected ? selected.nombre : placeholder || "Seleccionar..."}
         </span>
         <ChevronDown className="w-4 h-4 text-muted-foreground flex-shrink-0 ml-2" />

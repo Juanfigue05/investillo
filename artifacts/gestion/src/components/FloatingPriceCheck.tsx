@@ -382,7 +382,7 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
       </Dialog>
 
       {/* Column headers */}
-      <div className="px-4 pt-3 pb-1.5 grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 flex-shrink-0">
+      <div className="hidden px-4 pt-3 pb-1.5 grid-cols-[minmax(0,1fr)_40px_176px_16px] gap-x-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] sm:gap-x-3 flex-shrink-0">
         <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Producto</span>
         <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider text-center">Cant.</span>
         <div className="grid grid-cols-3 gap-x-1">
@@ -403,8 +403,8 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
 
           return (
             <div key={linea.id} className="space-y-1">
-              <div className="grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 items-center">
-                <div className="relative">
+              <div className="grid grid-cols-[48px_minmax(0,1fr)_20px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 items-center">
+                <div className="relative col-span-3 sm:col-span-1">
                   <input
                     ref={(el) => { inputRefs.current[i] = el; }}
                     type="text"
@@ -414,45 +414,74 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
                     onFocus={() => openDropdown(i)}
                     className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-green-500 outline-none"
                   />
+                  {calc && (
+                    <p className="mt-1 break-words text-xs font-medium text-foreground sm:hidden">
+                      {calc.prod.nombre}
+                    </p>
+                  )}
                 </div>
-                <input
-                  type="number"
-                  min="0.25"
-                  step="0.25"
-                  value={linea.cantidad}
-                  onChange={(e) => updateCantidad(i, e.target.value)}
-                  className="w-full bg-background border border-border px-2 py-2 rounded-lg text-sm text-center focus:ring-1 focus:ring-green-500 outline-none"
-                  placeholder="1"
-                />
+                <label className="col-start-1 row-start-2 text-[10px] text-muted-foreground sm:col-auto sm:row-auto">
+                  <span className="mb-1 block text-center sm:hidden">Cant.</span>
+                  <input
+                    type="number"
+                    min="0.25"
+                    step="0.25"
+                    value={linea.cantidad}
+                    onChange={(e) => updateCantidad(i, e.target.value)}
+                    className="w-full bg-background border border-border px-1.5 py-2 rounded-lg text-sm text-center focus:ring-1 focus:ring-green-500 outline-none"
+                    placeholder="1"
+                  />
+                </label>
                 {calc ? (
-                  <div className="grid grid-cols-3 gap-x-1 text-xs">
-                    <span className="text-right text-muted-foreground font-medium tabular-nums">{formatCurrencyDecimal(calc.prod.precioCompra)}</span>
-                    <span className="text-right text-muted-foreground font-medium tabular-nums">{formatCurrencyDecimal(calc.prod.precioVentaSinIva)}</span>
-                    <span className="text-right text-green-500 font-bold tabular-nums">{formatCurrency(Math.ceil((calc.prod.precioVentaSinIva * 1.19) / 1000) * 1000)}</span>
+                  <div className="col-start-2 row-start-2 grid grid-cols-3 gap-x-1 sm:col-auto sm:row-auto">
+                    <span className="min-w-0 text-right text-muted-foreground font-medium tabular-nums">
+                      <span className="mb-1 block text-[9px] leading-tight sm:hidden">P. Compra</span>
+                      <span className="block break-all text-[10px] sm:text-xs">{formatCurrencyDecimal(calc.prod.precioCompra)}</span>
+                    </span>
+                    <span className="min-w-0 text-right text-muted-foreground font-medium tabular-nums">
+                      <span className="mb-1 block text-[9px] leading-tight sm:hidden">s/IVA</span>
+                      <span className="block break-all text-[10px] sm:text-xs">{formatCurrencyDecimal(calc.prod.precioVentaSinIva)}</span>
+                    </span>
+                    <span className="min-w-0 text-right text-green-500 font-bold tabular-nums">
+                      <span className="mb-1 block text-[9px] leading-tight sm:hidden">c/IVA</span>
+                      <span className="block break-all text-[10px] sm:text-xs">{formatCurrency(Math.ceil((calc.prod.precioVentaSinIva * 1.19) / 1000) * 1000)}</span>
+                    </span>
                   </div>
                 ) : (
-                  <div className="text-xs text-muted-foreground/40 text-center col-span-1">—</div>
+                  <div className="col-start-2 row-start-2 grid grid-cols-3 gap-x-1 text-xs text-muted-foreground/40 sm:col-auto sm:row-auto">
+                    <span className="text-right">—</span><span className="text-right">—</span><span className="text-right">—</span>
+                  </div>
                 )}
                 {lineas.length > 1 ? (
-                  <button onClick={() => removeLinea(i)} className="p-0.5 text-muted-foreground hover:text-destructive rounded transition-colors">
+                  <button onClick={() => removeLinea(i)} className="col-start-3 row-start-2 p-0.5 text-muted-foreground hover:text-destructive rounded transition-colors sm:col-auto sm:row-auto">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <span />
+                  <span className="col-start-3 row-start-2 sm:col-auto sm:row-auto" />
                 )}
               </div>
 
               {calc && cant > 1 && (
-                <div className="grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3">
-                  <div className="text-[10px] text-muted-foreground pl-1">× {cant} unidades</div>
-                  <span />
-                  <div className="grid grid-cols-3 gap-x-1 text-[10px]">
-                    <span className="text-right text-muted-foreground tabular-nums">{formatCurrency(calc.subtotalCompra)}</span>
-                    <span className="text-right text-muted-foreground tabular-nums">{formatCurrency(calc.subtotalSinIva)}</span>
-                    <span className="text-right text-green-500 font-semibold tabular-nums">{formatCurrency(calc.subtotalConIva)}</span>
+                <>
+                  <div className="space-y-1 sm:hidden">
+                    <p className="text-[10px] text-muted-foreground">× {cant} unidades</p>
+                    <div className="grid grid-cols-3 gap-x-1 text-[10px]">
+                      <span className="break-all text-right text-muted-foreground">{formatCurrency(calc.subtotalCompra)}</span>
+                      <span className="break-all text-right text-muted-foreground">{formatCurrency(calc.subtotalSinIva)}</span>
+                      <span className="break-all text-right font-semibold text-green-500">{formatCurrency(calc.subtotalConIva)}</span>
+                    </div>
                   </div>
-                  <span />
-                </div>
+                  <div className="hidden grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-3 sm:grid">
+                    <div className="text-[10px] text-muted-foreground pl-1">× {cant} unidades</div>
+                    <span />
+                    <div className="grid grid-cols-3 gap-x-1 text-[10px]">
+                    <span className="text-right text-muted-foreground tabular-nums break-all">{formatCurrency(calc.subtotalCompra)}</span>
+                    <span className="text-right text-muted-foreground tabular-nums break-all">{formatCurrency(calc.subtotalSinIva)}</span>
+                    <span className="text-right text-green-500 font-semibold tabular-nums break-all">{formatCurrency(calc.subtotalConIva)}</span>
+                    </div>
+                    <span />
+                  </div>
+                </>
               )}
 
               {dropdownOpen === i && hasQ && dropdownPos && createPortal(
@@ -471,7 +500,7 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
                       onMouseDown={(e) => { e.preventDefault(); selectProducto(i, String(p.id), p.nombre); }}
                       className="w-full text-left px-3 py-2.5 text-sm hover:bg-muted transition-colors border-b border-border/40 last:border-0"
                     >
-                      <span className="font-medium text-foreground">{p.nombre}</span>
+                      <span className="block break-words font-medium text-foreground">{p.nombre}</span>
                     </button>
                   ))}
                 </div>,
@@ -495,7 +524,19 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
       {/* Grand total */}
       {calcLines.length > 0 && (
         <div className="border-t-2 border-border bg-muted/50 px-4 py-3 flex-shrink-0 rounded-b-2xl">
-          <div className="grid grid-cols-[minmax(0,1fr)_40px_176px_16px] sm:grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-1.5 sm:gap-x-3 items-center">
+          <div className="grid grid-cols-3 gap-x-1 sm:hidden">
+            <p className="col-span-3 mb-2 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Gran Total</p>
+            <span className="min-w-0 text-right text-[9px] text-muted-foreground">
+              P. Compra<span className="mt-1 block break-all text-[10px] font-medium text-foreground">{formatCurrency(grandTotalCompra)}</span>
+            </span>
+            <span className="min-w-0 text-right text-[9px] text-muted-foreground">
+              s/IVA<span className="mt-1 block break-all text-[10px] font-medium text-foreground">{formatCurrency(grandTotalSinIva)}</span>
+            </span>
+            <span className="min-w-0 text-right text-[9px] text-green-600">
+              c/IVA<span className="mt-1 block break-all text-xs font-bold text-green-500">{formatCurrency(grandTotalConIva)}</span>
+            </span>
+          </div>
+          <div className="hidden grid-cols-[minmax(0,1fr)_68px_280px_20px] gap-x-3 items-center sm:grid">
             <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Gran Total</p>
             <span />
             <div className="grid grid-cols-3 gap-x-1">

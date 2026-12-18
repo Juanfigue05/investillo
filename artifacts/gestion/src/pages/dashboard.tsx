@@ -69,7 +69,7 @@ function TarjetaAnalisis({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-muted-foreground text-xs font-medium leading-tight">{titulo}</p>
-          <h3 className="text-xl lg:text-2xl font-display font-bold mt-1 text-foreground truncate">
+          <h3 className="text-base sm:text-xl lg:text-2xl font-display font-bold mt-1 text-foreground leading-tight break-words [overflow-wrap:anywhere]">
             {cargando ? "Cargando..." : error ? "No disponible" : formatCurrency(valor ?? 0)}
           </h3>
         </div>
@@ -255,7 +255,7 @@ export default function Dashboard() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-muted-foreground text-xs font-medium leading-tight">{stat.title}</p>
-                    <h3 className="text-xl lg:text-2xl font-display font-bold mt-1 text-foreground truncate">{stat.value}</h3>
+                    <h3 className="text-base sm:text-xl lg:text-2xl font-display font-bold mt-1 text-foreground leading-tight break-words [overflow-wrap:anywhere]">{stat.value}</h3>
                   </div>
                   <div className={`w-9 h-9 lg:w-10 lg:h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${stat.bg}`}>
                     <Icon className={`w-4 h-4 lg:w-5 lg:h-5 ${stat.color}`} />

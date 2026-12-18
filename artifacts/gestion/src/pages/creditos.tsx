@@ -585,22 +585,17 @@ export default function Creditos() {
       editingId,
       TIPO,
     );
-    if (posibleDuplicado?.tipo === "exacta") {
-      const existente = posibleDuplicado.credito;
-      setFormErrors([
-        `Ya existe el crédito ${existente.concepto} para ${existente.nombreCliente} (${formatCurrency(existente.valorCredito)}). No se puede crear otro con la misma referencia.`,
-      ]);
-      return;
-    }
     const lineasConStockInsuficiente = lineas.filter((linea) =>
       typeof linea.stockActual === "number" &&
       (parseFloat(linea.cantidad) || 0) > linea.stockActual,
     );
     const alertasAntesDeGuardar: string[] = [];
-    if (posibleDuplicado?.tipo === "aproximada") {
+    if (posibleDuplicado) {
       const existente = posibleDuplicado.credito;
+      const mismoValor =
+        Math.round(Number(existente.valorCredito) * 100) === Math.round(totalFinal * 100);
       alertasAntesDeGuardar.push(
-        `Posible duplicado: ${existente.concepto} para ${existente.nombreCliente} (${formatCurrency(existente.valorCredito)}).`,
+        `${posibleDuplicado.tipo === "exacta" ? "Ya existe otro crédito" : "Posible coincidencia"}: ${existente.concepto} para ${existente.nombreCliente}, por ${formatCurrency(existente.valorCredito)}${mismoValor ? " (mismo valor)" : ""}. ¿Deseas registrar otra factura con este concepto?`,
       );
     }
     if (lineasConStockInsuficiente.length > 0) {
@@ -1708,7 +1703,13 @@ export default function Creditos() {
                                 }
                                 placeholder="Buscar producto..."
                                 recentKey="creditos-productos-recientes"
+                                compact
                               />
+                            )}
+                            {linea.productoId && (
+                              <p className="mt-1 break-words text-xs font-medium text-foreground sm:hidden">
+                                {linea.productoNombre}
+                              </p>
                             )}
                             {linea.valorAbonado !== undefined && (
                               <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ${lineaPagada ? "bg-emerald-500/10 text-emerald-500" : tieneAbonosLinea ? "bg-amber-500/10 text-amber-500" : "bg-muted text-muted-foreground"}`}>

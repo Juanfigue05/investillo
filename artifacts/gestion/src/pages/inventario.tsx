@@ -2,6 +2,8 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Layout } from "@/components/Layout";
 import {
   useGetInventario,
+  useGetCompras,
+  useCrearCompra,
   useCrearProducto,
   useActualizarProducto,
   useEliminarProducto,
@@ -33,9 +35,14 @@ import {
   ArrowRightLeft,
   MinusCircle,
   History,
+  ShoppingCart,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { encolarOperacion, esFalloDeRed, obtenerIdOperacionOffline } from "@/lib/offline-db";
+import {
+  esOperacionEncoladaOffline,
+  esOperacionOfflineNoGuardada,
+} from "@/lib/respuesta-api";
 import { toast } from "@/hooks/use-toast";
 import { RemachadasPanel } from "@/components/RemachadasPanel";
 import { DescuentoRapidoModal } from "@/components/DescuentoRapidoModal";
@@ -59,6 +66,7 @@ function agregarFilaOptimista(
     ...(old || []),
     { id: idTemporal, ...fila, _pendiente: true },
   ]);
+  return idTemporal;
 }
 
 interface ParsedRow {
@@ -145,8 +153,10 @@ export default function Inventario() {
   const [resolviendoCantidad, setResolviendoCantidad] = useState(false);
   const [cantidadResueltaOk, setCantidadResueltaOk] = useState(false);
   const { data: productos, isLoading } = useGetInventario();
+  const { data: compras } = useGetCompras();
   const [productosTodos, setProductosTodos] = useState<any[]>([]);
   const queryClient = useQueryClient();
+  const agregarCompraMutation = useCrearCompra();
   const crearMutation = useCrearProducto();
   const actualizarMutation = useActualizarProducto();
   const eliminarMutation = useEliminarProducto();
@@ -710,6 +720,82 @@ export default function Inventario() {
         },
       );
     }
+  };
+
+  const handleAgregarACompras = (producto: any) => {
+    const yaPendiente = compras?.some(
+      (compra) => compra.productoId === producto.id && compra.estado === "pendiente",
+    );
+    if (yaPendiente) {
+      toast({ title: "El producto ya tiene un pedido pendiente" });
+      return;
+    }
+
+    const payload = { productoId: producto.id };
+    const idTemporal = agregarFilaOptimista(queryClient, ["/api/compras"], {
+      estado: "pendiente",
+      productoId: producto.id,
+      productoNombre: producto.nombre,
+      productoCodigo: producto.codigo,
+      productoMarca: producto.marca || null,
+      stockMinimo: producto.stockMinimo ?? 0,
+      stockActual: producto.stockActual ?? 0,
+    });
+    agregarCompraMutation.mutate(
+      { data: payload },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
+          toast({ title: "Agregado a Compras", description: producto.nombre });
+        },
+        onError: async (error) => {
+          if (esOperacionEncoladaOffline(error)) {
+            queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
+            return;
+          }
+          if (esOperacionOfflineNoGuardada(error)) {
+            queryClient.setQueryData(["/api/compras"], (actuales: any[] = []) =>
+              actuales.filter((compra) => compra.id !== idTemporal),
+            );
+            return;
+          }
+          if (esFalloDeRed(error)) {
+            try {
+              await encolarOperacion({
+                operationId: obtenerIdOperacionOffline(error),
+                tipo: "compra",
+                metodo: "POST",
+                endpoint: "/compras",
+                payload,
+              });
+              toast({
+                title: "Pedido pendiente de sincronización",
+                description: `${producto.nombre} se agregará a Compras cuando vuelva internet.`,
+              });
+              return;
+            } catch (errorAlEncolar) {
+              queryClient.setQueryData(["/api/compras"], (actuales: any[] = []) =>
+                actuales.filter((compra) => compra.id !== idTemporal),
+              );
+              toast({
+                title: "No se pudo guardar el pedido",
+                description: errorAlEncolar instanceof Error ? errorAlEncolar.message : String(errorAlEncolar),
+                variant: "destructive",
+              });
+              return;
+            }
+          }
+          queryClient.setQueryData(["/api/compras"], (actuales: any[] = []) =>
+            actuales.filter((compra) => compra.id !== idTemporal),
+          );
+          toast({
+            title: "No se pudo agregar a Compras",
+            description: error instanceof Error ? error.message : String(error),
+            variant: "destructive",
+          });
+        },
+      },
+    );
   };
 
   const handleReactivar = async (id: number) => {
@@ -2101,7 +2187,7 @@ export default function Inventario() {
                                   ⏳ Pendiente
                                 </span>
                               ) : (
-                                <div className="flex justify-end items-center gap-1.5">
+                                <div className="flex flex-wrap justify-end items-center gap-1.5">
                                   <select
                                     value={(prod as any).activo === false ? "inactivo" : "activo"}
                                     onChange={(e) => e.target.value === "inactivo" ? handleDelete(prod.id) : handleReactivar(prod.id)}
@@ -2114,6 +2200,28 @@ export default function Inventario() {
                                     <option value="activo">🟢 Activo</option>
                                     <option value="inactivo">🔴 Inactivo</option>
                                   </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAgregarACompras(prod)}
+                                    disabled={
+                                      agregarCompraMutation.isPending ||
+                                      Boolean(compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")) ||
+                                      (prod as any).activo === false
+                                    }
+                                    title={
+                                      (prod as any).activo === false
+                                        ? "Activa el producto para agregarlo a Compras"
+                                        : compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")
+                                          ? "Ya tiene un pedido pendiente"
+                                          : "Agregar a Compras"
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    <ShoppingCart className="h-3.5 w-3.5" />
+                                    {compras?.some((compra) => compra.productoId === prod.id && compra.estado === "pendiente")
+                                      ? "En pedido"
+                                      : "Compras"}
+                                  </button>
                                   <button
                                     onClick={() => openEdit(prod)}
                                     className="p-1.5 text-muted-foreground hover:text-primary bg-muted rounded-lg transition-colors opacity-0 group-hover:opacity-100 transition-opacity"
