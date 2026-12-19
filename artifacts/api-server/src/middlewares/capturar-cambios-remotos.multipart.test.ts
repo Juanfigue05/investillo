@@ -15,6 +15,7 @@ import { eq, inArray } from "drizzle-orm";
 import { logger } from "../lib/logger";
 
 vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
+vi.stubEnv("SYNC_CAPTURE_REMOTE", "true");
 const { default: apiApp } = await import("../app");
 const { capturarCambiosRemotos } = await import("./capturar-cambios-remotos");
 
@@ -24,6 +25,7 @@ const customerNames = new Set<string>();
 
 beforeEach(() => {
   vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
+  vi.stubEnv("SYNC_CAPTURE_REMOTE", "true");
 });
 
 afterEach(async () => {

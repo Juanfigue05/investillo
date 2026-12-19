@@ -25,7 +25,9 @@ function horaEnColombia(fecha: Date): number {
 }
 
 function sincronizacionAutomatica(operationId: string) {
-  const remota = process.env.LOCAL_SYNC_ENABLED === "true";
+  const remota =
+    process.env.LOCAL_SYNC_ENABLED === "true" &&
+    process.env.SYNC_CAPTURE_REMOTE === "true";
   return {
     operationId,
     origen: remota ? "remoto" : "local",
