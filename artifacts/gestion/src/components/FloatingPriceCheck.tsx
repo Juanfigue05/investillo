@@ -16,7 +16,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { encolarOperacion, esFalloDeRed } from "@/lib/offline-db";
 import {
   coincideConTerminosBusqueda,
   crearTerminosBusqueda,
@@ -220,7 +219,6 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
     const agregadas = new Set<string>();
     const errores: string[] = [];
     let guardadasEnServidor = 0;
-    let encoladasSinConexion = 0;
 
     try {
       for (const fila of filas) {
@@ -229,44 +227,18 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
         operationIdsRef.current.set(fila.linea.id, operationId);
 
         try {
-          if (navigator.onLine) {
-            await crearVenta(fila.payload, {
-              headers: { "X-Operation-Id": operationId },
-            });
-            guardadasEnServidor += 1;
-          } else {
-            await encolarOperacion({
-              operationId,
-              tipo: "venta",
-              metodo: "POST",
-              endpoint: "/ventas",
-              payload: fila.payload,
-            });
-            encoladasSinConexion += 1;
+          if (!navigator.onLine) {
+            throw new Error(
+              "Se necesita conexión a internet para registrar la venta; no se guardó localmente.",
+            );
           }
+          await crearVenta(fila.payload, {
+            headers: { "X-Operation-Id": operationId },
+          });
+          guardadasEnServidor += 1;
           operationIdsRef.current.delete(fila.linea.id);
           agregadas.add(fila.linea.id);
         } catch (error) {
-          if (esFalloDeRed(error)) {
-            try {
-              await encolarOperacion({
-                operationId,
-                tipo: "venta",
-                metodo: "POST",
-                endpoint: "/ventas",
-                payload: fila.payload,
-              });
-              operationIdsRef.current.delete(fila.linea.id);
-              agregadas.add(fila.linea.id);
-              encoladasSinConexion += 1;
-              continue;
-            } catch (errorAlEncolar) {
-              errores.push(
-                `${fila.producto.nombre}: ${errorAlEncolar instanceof Error ? errorAlEncolar.message : String(errorAlEncolar)}`,
-              );
-              continue;
-            }
-          }
           errores.push(
             `${fila.producto.nombre}: ${error instanceof Error ? error.message : String(error)}`,
           );
@@ -295,16 +267,8 @@ export function FloatingPriceCheck({ topbar, requestsEnabled = true }: { topbar?
       setDialogoVentaAbierto(false);
       setReferenciaVenta("VENTA");
       toast({
-        title:
-          encoladasSinConexion > 0
-            ? guardadasEnServidor > 0
-              ? "Ventas guardadas parcialmente"
-              : "Venta pendiente de sincronización"
-            : "Productos agregados",
-        description:
-          encoladasSinConexion > 0
-            ? `${guardadasEnServidor} producto(s) agregados ahora; ${encoladasSinConexion} quedaron en cola y actualizarán el inventario al sincronizar.`
-            : `${guardadasEnServidor} producto(s) agregados a Ventas Diarias; el inventario fue actualizado.`,
+        title: "Productos agregados",
+        description: `${guardadasEnServidor} producto(s) agregados a Ventas Diarias; el inventario fue actualizado.`,
       });
     } finally {
       setGuardandoVentas(false);

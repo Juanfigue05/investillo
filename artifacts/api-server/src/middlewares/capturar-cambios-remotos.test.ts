@@ -25,7 +25,7 @@ afterEach(() => {
 
 describe("capturarCambiosRemotos", () => {
   it("omite las rutas de sincronización y captura otras rutas API", async () => {
-    vi.stubEnv("SYNC_CAPTURE_REMOTE", "true");
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
     const app = express();
     app.use(express.json());
     app.use(capturarCambiosRemotos);
@@ -52,5 +52,21 @@ describe("capturarCambiosRemotos", () => {
         origen: "remoto",
       }),
     );
+  });
+
+  it("no captura escrituras remotas cuando la sincronización local está pausada", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "false");
+    const app = express();
+    app.use(express.json());
+    app.use(capturarCambiosRemotos);
+    app.post("/api/clientes", (_req, res) =>
+      res.status(201).json({ ok: true }),
+    );
+
+    await request(app)
+      .post("/api/clientes")
+      .send({ nombre: "Prueba" })
+      .expect(201, { ok: true });
+    expect(dbMocks.insert).not.toHaveBeenCalled();
   });
 });

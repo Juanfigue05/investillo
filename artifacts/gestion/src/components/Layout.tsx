@@ -6,8 +6,6 @@ import { FloatingNotepad } from "./FloatingNotepad";
 import { FloatingPriceCheck } from "./FloatingPriceCheck";
 import { Bell, Menu, MoreHorizontal, X, CheckCheck, Trash2, Check, Pin, PinOff, Zap, Hand } from "lucide-react";
 import { getGetAlertasStockQueryKey, useGetAlertasStock } from "@workspace/api-client-react";
-import { BackupLocal } from "./BackupLocal";
-import { ConnectionStatus } from "./ConnectionStatus";
 import { GlobalSearchDialog } from "./GlobalSearchDialog";
 import { CalculadoraCierre } from "./CalculadoraCierre";
 import { Calculator as CalcIcon } from "lucide-react";
@@ -318,9 +316,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-1 lg:gap-2 ml-auto shrink-0">
             <GlobalSearchDialog />
-            <div className="hidden xl:block"><ConnectionStatus /></div>
-            <div className="hidden min-[360px]:flex sm:hidden xl:hidden"><ConnectionStatus compact /></div>
-            <div className="hidden sm:block xl:hidden"><ConnectionStatus /></div>
             <button
               onClick={() => setShowTensionada(true)}
               className="hidden xl:flex flex-col items-center justify-center gap-1 w-[67px] h-[67px] rounded-xl hover:bg-muted transition-colors shrink-0"
@@ -338,7 +333,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
             <div className="hidden xl:block"><FloatingPriceCheck topbar requestsEnabled={alertasHabilitadas} /></div>
             <div className="hidden xl:block"><FloatingNotepad topbar requestsEnabled={alertasHabilitadas} /></div>
-            <div className="hidden xl:block"><BackupLocal topbar /></div>
 
             <button onClick={() => setCalcCierreOpen(true)} className="hidden xl:flex flex-col items-center justify-center gap-1 w-[67px] h-[67px] rounded-xl hover:bg-muted transition-colors shrink-0" aria-label="Calculadora de cierre">
               <CalcIcon className="w-6 h-6 text-muted-foreground hover:text-foreground transition-colors" />
@@ -619,7 +613,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <div className="col-span-2 flex justify-end gap-1 border-t border-border pt-2">
                   <FloatingPriceCheck topbar requestsEnabled={alertasHabilitadas} />
                   <FloatingNotepad topbar requestsEnabled={alertasHabilitadas} />
-                  <BackupLocal topbar />
                 </div>
               </div>
             </div>

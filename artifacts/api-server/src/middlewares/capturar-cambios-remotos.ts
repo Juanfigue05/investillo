@@ -7,7 +7,11 @@ const METODOS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** Registra cambios hechos directamente en la instancia remota para poder descargarlos localmente. */
 export const capturarCambiosRemotos: RequestHandler = (req, res, next) => {
-  if (process.env.SYNC_CAPTURE_REMOTE !== "true" || !METODOS.has(req.method) || req.header("x-sync-apply")) {
+  if (
+    process.env.LOCAL_SYNC_ENABLED !== "true" ||
+    !METODOS.has(req.method) ||
+    req.header("x-sync-apply")
+  ) {
     next();
     return;
   }

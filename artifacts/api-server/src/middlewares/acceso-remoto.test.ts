@@ -63,6 +63,7 @@ afterEach(() => {
 
 describe("bloqueoAccesoRemoto", () => {
   it("acepta el token de sincronización para pull y solicitudes API", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
     vi.stubEnv("SYNC_TOKEN", TOKEN);
     vi.stubEnv("CLAVE_ACCESO_REMOTO", "");
     const app = await crearApp();
@@ -87,6 +88,7 @@ describe("bloqueoAccesoRemoto", () => {
   });
 
   it("rechaza llamadas de sincronización sin credencial válida", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
     vi.stubEnv("SYNC_TOKEN", TOKEN);
     vi.stubEnv("CLAVE_ACCESO_REMOTO", "");
     const app = await crearApp();
@@ -105,6 +107,7 @@ describe("bloqueoAccesoRemoto", () => {
   });
 
   it("mantiene compatibilidad con el formato Bearer usado por versiones anteriores", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
     vi.stubEnv("SYNC_TOKEN", TOKEN);
     vi.stubEnv("CLAVE_ACCESO_REMOTO", "");
     const app = await crearApp();
@@ -116,6 +119,7 @@ describe("bloqueoAccesoRemoto", () => {
   });
 
   it("falla cerrado si la autenticación de sincronización no está configurada", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
     vi.stubEnv("SYNC_TOKEN", "");
     vi.stubEnv("CLAVE_ACCESO_REMOTO", "");
     const app = await crearApp();
@@ -126,6 +130,18 @@ describe("bloqueoAccesoRemoto", () => {
     await request(app).get("/api/sync/huella").expect(503, {
       error: "La autenticación de sincronización no está configurada",
     });
+  });
+
+  it("rechaza sincronización local mientras el modo nube está activo", async () => {
+    vi.stubEnv("LOCAL_SYNC_ENABLED", "false");
+    vi.stubEnv("SYNC_TOKEN", TOKEN);
+    vi.stubEnv("CLAVE_ACCESO_REMOTO", "");
+    const app = await crearApp();
+
+    await request(app)
+      .get("/api/sync/pull")
+      .set("X-Sync-Token", TOKEN)
+      .expect(503, { error: "La sincronización local está pausada" });
   });
 
   it("limita a cinco intentos fallidos de clave por ventana", async () => {

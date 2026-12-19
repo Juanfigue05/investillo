@@ -287,8 +287,8 @@ describe("middleware de bloqueo por operation id", () => {
   });
 
   it("conserva origen remoto y respuesta en ambos órdenes de guardado", async () => {
-    const captureSetting = process.env.SYNC_CAPTURE_REMOTE;
-    process.env.SYNC_CAPTURE_REMOTE = "true";
+    const captureSetting = process.env.LOCAL_SYNC_ENABLED;
+    process.env.LOCAL_SYNC_ENABLED = "true";
     try {
       for (const capturaPrimero of [true, false]) {
         const operationId = crearId();
@@ -341,9 +341,9 @@ describe("middleware de bloqueo por operation id", () => {
       }
     } finally {
       if (captureSetting === undefined) {
-        delete process.env.SYNC_CAPTURE_REMOTE;
+        delete process.env.LOCAL_SYNC_ENABLED;
       } else {
-        process.env.SYNC_CAPTURE_REMOTE = captureSetting;
+        process.env.LOCAL_SYNC_ENABLED = captureSetting;
       }
     }
   });

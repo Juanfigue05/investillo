@@ -115,7 +115,7 @@ async function iniciarApi(
       PORT: String(port),
       SYNC_TOKEN: token,
       DISABLE_BACKGROUND_JOBS: "true",
-      ...(capturarRemoto ? { SYNC_CAPTURE_REMOTE: "true" } : {}),
+      ...(capturarRemoto ? { LOCAL_SYNC_ENABLED: "true" } : {}),
     }),
     stdio: ["ignore", "pipe", "pipe"],
   });

@@ -9,12 +9,13 @@ import { compararSecretos } from "../lib/secretos";
 
 const CLAVE_ACCESO = process.env.CLAVE_ACCESO_REMOTO;
 const SYNC_TOKEN = process.env.SYNC_TOKEN;
+const LOCAL_SYNC_ENABLED = process.env.LOCAL_SYNC_ENABLED === "true";
 const NOMBRE_COOKIE = "investillo_sesion";
 const COOKIE_ANTIGUA = "investillo_acceso";
 const DURACION_SESION_MS = 30 * 24 * 60 * 60 * 1000;
 const CACHE_SESION_MS = 60_000;
 
-if (SYNC_TOKEN && Buffer.byteLength(SYNC_TOKEN) < 32) {
+if (LOCAL_SYNC_ENABLED && SYNC_TOKEN && Buffer.byteLength(SYNC_TOKEN) < 32) {
   throw new Error("SYNC_TOKEN debe tener al menos 32 bytes");
 }
 
@@ -84,6 +85,10 @@ export function bloqueoAccesoRemoto(
   next: NextFunction,
 ) {
   if (esSolicitudSincronizacion(req)) {
+    if (!LOCAL_SYNC_ENABLED) {
+      res.status(503).json({ error: "La sincronización local está pausada" });
+      return;
+    }
     if (!SYNC_TOKEN) {
       res.status(503).json({
         error: "La autenticación de sincronización no está configurada",

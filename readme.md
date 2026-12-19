@@ -2,7 +2,7 @@
 
 **Investillo** es un sistema para llevar el control de un negocio: qué productos hay en la bodega, qué se vende cada día, quién debe dinero, qué se compra, cuánto se le paga a cada trabajador, y mucho más — todo en un solo lugar, sin necesidad de cuadernos ni hojas de Excel sueltas.
 
-Funciona incluso **sin conexión a internet** (los datos se guardan en el computador y se sincronizan solos cuando vuelve la señal), y se puede **instalar como una app** en Windows, con su propio ícono, como si fuera un programa normal.
+La aplicación web requiere conexión a internet para consultar y guardar información en la nube. Puede **instalarse como una app** en Windows; el funcionamiento offline de escritorio está pausado mientras se prepara una aplicación dedicada.
 
 
 ## 🗺️ Tabla de contenidos
@@ -112,7 +112,7 @@ En producción, `pnpm run build` compila el frontend y el backend; luego Express
 | pnpm                                    | Instalar dependencias y ejecutar el monorepo |
 | PostgreSQL accesible                    | Guardar los datos del sistema                |
 | PostgreSQL client tools 18.x o superior | Crear respaldos con `pg_dump` y `pg_restore` |
-| Navegador moderno                       | Usar React, PWA e IndexedDB                  |
+| Navegador moderno                       | Usar React y la PWA; las operaciones requieren conexión a la API en la nube |
 
 El backend requiere `DATABASE_URL` incluso para importar módulos en pruebas. Si no existe esa variable, las pruebas del API fallarán al arrancar.
 
@@ -123,19 +123,13 @@ El backend requiere `DATABASE_URL` incluso para importar módulos en pruebas. Si
 - **Buscador de productos:** permite buscar por nombre, código, referencia, tipo o marca. Muestra todas las coincidencias que corresponden a lo escrito, en una lista desplazable; en Ventas, Créditos y Nos Debe también muestra stock y precio. En Ventas Diarias los detalles aparecen como tipo, marca y referencia; en Compras, como tipo, marca y referencia / código.
 - **Instalable como PWA:** desde el Dashboard o desde la barra de direcciones del navegador (Chrome/Edge).
 
-### 3.4 Cómo funciona el modo sin conexión y la sincronización
+### 3.4 Conexión y guardado
 
-- La computadora de la oficina trabaja contra su PostgreSQL local. Por eso, una caída de internet no debe detener las operaciones normales ni borrar las ventas que ya estaban registradas.
-- Si una operación del navegador no logra comunicarse con el API, queda guardada en IndexedDB como `pendiente`. La ventana global de operaciones offline avisa si quedó guardada o si no se pudo guardar; la pantalla no muestra un segundo aviso ni vuelve a encolar una operación ya guardada. Cuando vuelve la conexión, se intenta sincronizar inmediatamente y también cada 30 segundos mientras la aplicación está abierta.
-- La tarea programada de Windows ejecuta `pnpm.cmd run sync:all` cada 5 minutos. Funciona aunque la aplicación web esté cerrada: primero sube las operaciones locales pendientes y con error, y después descarga cambios remotos.
-- Cada operación tiene un `operationId` único. El API conserva la respuesta de las escrituras exitosas y, si recibe otra vez el mismo identificador, devuelve el resultado anterior en lugar de crear otra venta. Las ventas nuevas se agregan; no reemplazan las ventas anteriores.
-- Las escrituras recibidas por el API remoto también se registran para que la PC pueda descargarlas. Esos registros no se vuelven a tratar como operaciones locales pendientes ni se suben de regreso al servidor.
-- Las operaciones se procesan en orden. Un error de conexión se reintenta automáticamente; un error real del servidor queda marcado como `error` con su motivo para revisarlo antes de volver a intentar.
-- Para probar la cola offline del navegador:
-  1. Desconecta internet, registra una venta y confirma que la aplicación avise que quedó guardada en este dispositivo.
-  2. Sin reconectar, registra una compra y un abono; confirma que ambos también queden en cola.
-  3. Reconecta internet, espera la sincronización y verifica que cada registro aparezca una sola vez.
-- Antes de usar una computadora sin internet, la base local debe tener una carga inicial de los datos históricos. No se debe restaurar una copia completa de Aiven encima de una base local que ya tenga operaciones nuevas.
+- La aplicación web trabaja contra la API de Render y la base principal en la nube. Las consultas y escrituras requieren conexión a internet.
+- Si no hay conexión, la operación no se confirma ni se guarda en el navegador; vuelve a intentarla cuando la API esté disponible. La PWA puede conservar archivos de interfaz en caché, pero eso no habilita operaciones offline.
+- El navegador conserva `X-Operation-Id` para proteger reintentos de una misma escritura; no crea una cola local ni reenvía cambios más tarde.
+- La sincronización entre una base PostgreSQL local y Render está pausada. No programes `sync:all` ni actives `LOCAL_SYNC_ENABLED` en producción. Las rutas/tablas y scripts se conservan temporalmente como referencia para una futura app de escritorio; no son parte del funcionamiento actual.
+- No se borran automáticamente datos históricos de IndexedDB ni tablas de sincronización. Antes de reactivar cualquier flujo local, confirma respaldos y pendientes en los equipos que lo hayan usado.
 
 ### Tareas automáticas recomendadas (Programador de Tareas de Windows)
 
@@ -143,7 +137,7 @@ El backend requiere `DATABASE_URL` incluso para importar módulos en pruebas. Si
 | ----------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Respaldo PostgreSQL local            | Diaria            | `cmd.exe /c cd /d "C:\ruta\investillo" && pnpm run backup:local >> logs\backup-local.txt 2>&1`                    |
 | Verificación PostgreSQL local        | Diaria            | `cmd.exe /c cd /d "C:\ruta\investillo" && pnpm run verificar:local >> logs\consistencia-local.txt 2>&1`           |
-| Sincronización local ↔ Render/Aiven   | Cada 5 minutos    | `cmd.exe /c cd /d "C:\ruta\investillo" && if not exist logs mkdir logs && pnpm.cmd run sync:all >> logs\sincronizacion.txt 2>&1` |
+| Sincronización local ↔ Render/Aiven   | **Pausada**       | No crearla. Si ya existe una tarea `sync:all`, deshabilítala en el Programador de tareas hasta que se publique la app de escritorio. |
 | Limpieza de eventos sincronizados    | Mensual           | `cmd.exe /c cd /d "C:\ruta\investillo" && pnpm run limpiar-operaciones:local >> logs\limpieza-local.txt 2>&1`    |
 | Inicio automático del sistema local | Al iniciar sesión | Ver abajo — versión más confiable que un simple acceso directo                                                    |
 
@@ -166,7 +160,6 @@ Las tareas de respaldo, verificación, sincronización y limpieza se crean de la
 4. **Desencadenador** (cuándo se ejecuta): elige la frecuencia según la tabla de arriba:
   - Respaldo local → **Diariamente**
   - Verificación local → **Diariamente**
-  - Sincronización → **Diariamente**, configurando después la repetición cada 5 minutos
   - Limpieza de operaciones → **Mensualmente**
 
    Clic en **Siguiente**.
@@ -183,9 +176,7 @@ Las tareas de respaldo, verificación, sincronización y limpieza se crean de la
 9. **Paso extra importante:** busca la tarea recién creada en la lista del Programador de Tareas, haz doble clic para abrir sus **Propiedades**, y en la pestaña **General** marca la casilla **"Ejecutar tanto si el usuario inició sesión como si no"** — así la tarea corre igual aunque nadie haya iniciado sesión en Windows en ese momento (por ejemplo, de madrugada).
 10. Repite estos pasos para verificación, sincronización y limpieza, cambiando el nombre, la frecuencia y el comando de "Agregar argumentos" según la tabla. Para sincronización, abre las propiedades de la tarea, pestaña **Desencadenadores**, edita el desencadenador y marca **"Repetir la tarea cada 5 minutos durante 1 día"**. Usa `pnpm.cmd` porque el Programador de tareas ejecuta comandos de Windows directamente.
 
-La tarea `sync:all` comprueba que el API remoto esté disponible, sube primero las operaciones locales pendientes o con error y después descarga cambios remotos. Si la subida termina con código `1` (Render no disponible) o `2` (llave rechazada), no inicia la descarga; con código `3` (quedaron errores o conflictos) sí continúa con ella. Los conflictos no se reintentan automáticamente ni bloquean la descarga. Para probarla sin esperar, ejecuta la tarea con clic derecho → **Ejecutar** y revisa `logs\sincronizacion.txt`.
-
-Antes de ejecutar la sincronización en la PC después de actualizar el sistema, despliega primero la API nueva en Render. Para modificaciones y borrados, la subida consulta si hay un cambio remoto posterior al cursor de descarga por el mismo endpoint o una subruta suya; no compara las fechas de los relojes de ambos equipos. Si existe ese cambio, la modificación local queda guardada como conflicto para revisión y no se envía; la descarga aplica el cambio de Render. La comparación no detecta cambios remotos en otras rutas relacionadas; ese caso queda para revisión manual. Los eventos POST no necesitan esa consulta.
+El flujo `sync:all` está pausado y no debe ejecutarse ni programarse. La aplicación web solo trabaja con la nube; la futura app de escritorio definirá un flujo nuevo con el backend.
 
 **Cómo confirmar que sí están funcionando:** haz clic derecho sobre cualquiera de las tareas creadas → **"Ejecutar"** — esto la corre de inmediato, sin esperar a la fecha programada, para que puedas revisar los archivos de log (`logs\backup-local.txt`, `logs\consistencia-local.txt`, `logs\sincronizacion.txt`, etc.).
 
@@ -193,6 +184,8 @@ Antes de ejecutar la sincronización en la PC después de actualizar el sistema,
 
 <a id="seccion-4"></a>
 ## 4. 💻 Instalar el sistema desde cero
+
+La instalación de desarrollo no cambia el modo de producción: la aplicación web publicada requiere internet y guarda en la nube. Las instrucciones de PostgreSQL local de esta sección son para desarrollo o referencia histórica, no para el uso diario de la web.
 
 Sigue esto en orden si vas a poner Investillo en un computador que nunca lo ha tenido — ya sea el tuyo o el de la empresa.
 
@@ -257,7 +250,7 @@ PORT=8080
 NODE_ENV=development
 ```
 
-Para el trabajo normal de oficina, crea `.env.local` en la raíz del repositorio; configura `DATABASE_URL` para PostgreSQL local, `SYNC_REMOTE_API_URL` con la URL HTTPS del API de Render terminada en `/api` y `SYNC_TOKEN` con el mismo secreto configurado en Render. No pongas la conexión de Aiven en ese archivo.
+Para desarrollo local, `.env.local` puede apuntar a una base de pruebas local. No configura ni habilita sincronización con Render; la conexión de producción se administra en Render.
 
 **Archivo `.env.web`:**
 
@@ -308,7 +301,7 @@ Ejecuta los comandos desde la carpeta raíz del proyecto en PowerShell, salvo qu
 | `pnpm install`                                   | Descarga/actualiza todas las piezas necesarias del proyecto                              |
 | `pnpm run dev`                                   | Corre el sistema en modo "estoy programando" (se actualiza solo cuando cambias código)   |
 | `pnpm run start:prod`                            | Corre el sistema contra `.env.api` y la base remota; úsalo para la instancia remota o una prueba conectada |
-| `pnpm run start:local`                           | Corre el sistema contra `.env.local` y PostgreSQL local; es el comando de la oficina |
+| `pnpm run start:local`                           | Modo legado contra PostgreSQL local; no usar para la operación web actual |
 | `pnpm run setup:local`                           | Crea `investillo_local` si todavía no existe                                     |
 | `pnpm run db:push:local`                         | Crea/actualiza las tablas de PostgreSQL local                                     |
 | `pnpm run db:push`                               | Actualiza una base de desarrollo con el esquema Drizzle; no usar para migrar Aiven       |
@@ -316,11 +309,11 @@ Ejecuta los comandos desde la carpeta raíz del proyecto en PowerShell, salvo qu
 | `pnpm run backup:local`                          | Crea un respaldo `.dump` de PostgreSQL local                                            |
 | `pnpm run verificar`                             | Revisa consistencia de datos (stock negativo, créditos sobre-abonados, precios invertidos, etc.) |
 | `pnpm run verificar:local`                       | Ejecuta la misma revisión contra PostgreSQL local                                      |
-| `pnpm run sync:local`                            | Intenta subir eventos locales pendientes al API remoto configurado en `SYNC_REMOTE_API_URL` |
-| `pnpm run sync:init`                             | Inicializa una sola vez el punto de partida para descargar cambios desde Render |
-| `pnpm run sync:pull`                             | Descarga cambios registrados en Render y los aplica al API local                    |
-| `pnpm run sync:all`                              | Sube primero operaciones locales y luego descarga cambios remotos, en ese orden     |
-| `pnpm run sync:status`                           | Muestra pendientes, errores y eventos sincronizados retenidos en la cola local           |
+| `pnpm run sync:local`                            | Sincronización local pausada; no ejecutar desde la web actual                         |
+| `pnpm run sync:init`                             | Inicialización local pausada; referencia técnica para futura app de escritorio         |
+| `pnpm run sync:pull`                             | Sincronización local pausada; no ejecutar desde la web actual                         |
+| `pnpm run sync:all`                              | Sincronización local pausada; no ejecutar ni programar                                 |
+| `pnpm run sync:status`                           | Inspección técnica de colas legadas; no activa la sincronización                       |
 | `pnpm run limpiar-operaciones`                   | Limpia la tabla anti-duplicados de operaciones ya sincronizadas hace más de 60 días       |
 | `pnpm run limpiar-operaciones:local`             | Limpia eventos y operaciones antiguas de PostgreSQL local                               |
 | `pnpm run build`                                 | Prepara el código para producción (lo "compila")                                         |
@@ -345,7 +338,7 @@ Si modificaste el backend o una regla de inventario, configura `.env.api` y ejec
 pnpm --filter @workspace/api-server test:stock
 ```
 
-La prueba no sustituye una prueba contra una base de datos real. Antes de operar con información real, verifica manualmente crear, editar y eliminar un registro, refrescar el navegador y repetir la operación sin conexión.
+La prueba no sustituye una prueba contra una base de datos real. Antes de operar con información real, verifica manualmente crear, editar y eliminar un registro y refrescar el navegador con conexión a internet.
 
 ### 5.2 Diagnóstico rápido
 
@@ -355,9 +348,9 @@ La prueba no sustituye una prueba contra una base de datos real. Antes de operar
 | 2 | El frontend local no inicia | Revisa `PORT` y `BASE_PATH` en `.env.web`, y que Vite pueda llegar a `/api/healthz`. |
 | 3 | `/api/healthz-db` falla | Revisa el estado del servicio Render y de Aiven; no cambies la conexión a Supabase, que es réplica. |
 | 4 | Guardar muestra un rechazo `400` o `409` | Lee el aviso completo, corrige el dato o revisa si la operación ya se aplicó; no cierres el formulario ni repitas a ciegas. |
-| 5 | La sincronización rechaza el token | Comprueba que `SYNC_TOKEN` coincida exactamente en Render y `.env.local`, sin compartirlo en logs. |
-| 6 | `sync:init` informa que las bases no están alineadas | Detén las escrituras. Revisa la copia inicial, filas y máximos; no fuerces el cursor. |
-| 7 | Hay eventos pendientes, error o conflicto | Ejecuta `pnpm run sync:status`, revisa el evento y sus logs. No borres IndexedDB ni la cola para ocultarlo. |
+| 5 | Un cliente ve errores al guardar | Comprueba conexión, `/api/healthz` y los logs de Render; las operaciones web requieren internet. |
+| 6 | Se intenta usar la sincronización local | Está pausada. No ejecutes `sync:init`, `sync:local`, `sync:pull` ni `sync:all`. |
+| 7 | Hay datos históricos en IndexedDB o colas locales | No los borres automáticamente. La web actual no los usa; revísalos antes de reactivar cualquier flujo de escritorio. |
 | 8 | Falla una migración por una llave foránea | Conserva el mensaje completo y detente. Si se usa el SQL transaccional documentado, no reintentes sin revisar la causa. |
 | 9 | `pg_dump`/`pg_restore` no aparecen o tienen versión vieja | Instala PostgreSQL client tools 18 o posterior. `PG_BIN_PATH` es una carpeta; `PG_DUMP_PATH` es la ruta completa a `pg_dump.exe`. |
 | 10 | Falla un workflow de respaldo o consistencia | Abre el log del job y revisa sus secretos/permisos. Confirma la copia por separado; un workflow verde no sustituye una prueba de restauración. |
@@ -379,15 +372,15 @@ Aiven es la base PostgreSQL principal de producción. El sistema local tiene una
        dump en el equipo   Supabase — réplica   Cloudflare R2
        que ejecuta backup    auxiliar              hasta 6 dumps
 
-       La oficina también opera con PostgreSQL local y sincroniza
-       los cambios con el API desplegado en Render.
+       La web requiere internet y guarda las operaciones
+       mediante el API de Render en la base principal.
 ```
 
 ### 6.1 Configurar Aiven (base de producción)
 
 1. Configura el servicio PostgreSQL de producción en Aiven y guarda la cadena de conexión de forma segura.
 2. `DATABASE_URL` del servicio Render y `SOURCE_DATABASE_URL` del archivo `.env.backup` apuntan a Aiven.
-3. La aplicación de oficina usa su propia base local mediante `DATABASE_URL` en `.env.local`; no conectes el uso diario de la oficina directamente a Aiven.
+3. La aplicación web usa la base principal en la nube a través del API de Render.
 4. No ejecutes `pnpm run db:push` contra producción. Las migraciones de producción deben revisarse, respaldarse y aplicarse con el procedimiento correspondiente.
 
 ### 6.2 Configurar Supabase (réplica auxiliar)
@@ -464,6 +457,12 @@ El esquema nuevo se instala con [`scripts/sql/movimientos-inventario.sql`](./scr
 
 <a id="seccion-7"></a>
 ## 7. 🏢 Usarlo día a día en la oficina
+
+La aplicación web de producción se usa desde su URL de Render y requiere internet; las escrituras se guardan en la base principal en la nube. El inicio local contra PostgreSQL y la sincronización descritos abajo son documentación histórica, están pausados y no deben usarse para la operación actual. Si existe una tarea programada `sync:all`, deshabilítala; no borres tablas ni datos locales automáticamente.
+
+Para desarrollo, `pnpm run dev` inicia la aplicación local. `pnpm run start:prod` sirve para probar el API con `.env.api` cuando sea necesario.
+
+> **Referencia histórica pausada:** los procedimientos siguientes de PostgreSQL local y operación sin conexión se conservan únicamente como referencia técnica para una futura app de escritorio. No los ejecutes ni habilites `LOCAL_SYNC_ENABLED` en producción.
 
 Cuando ya no estás programando, sino simplemente **usando** el sistema en el negocio, no uses `pnpm run dev` ni `pnpm run start:prod`. En esta computadora usa PostgreSQL local:
 
@@ -574,20 +573,17 @@ Con el sistema corriendo, ábrelo en Google Chrome o Microsoft Edge — en la ba
 1. Presiona `Win + R`, escribe `shell:startup` y da Enter.
 2. Copia ahí un acceso directo del archivo `.bat` que creaste arriba.
 
-### Pasar el sistema a otro computador (por ejemplo, el de la oficina)
+### Abrir la aplicación web desde otro computador
 
-1. Repite los Pasos 1 a 5 de la sección 4 en ese computador.
-2. Para una computadora de oficina offline, crea su propio `.env.local` con su propio PostgreSQL local. No copies contraseñas sin necesidad y no sobrescribas `.env.local` con `.env.api`.
-3. Ejecuta `pnpm install`, `pnpm run setup:local`, `pnpm run db:push:local` y luego `pnpm run start:local`.
-4. Carga en esa base local una copia inicial verificada de los datos antes de desconectar el equipo.
-5. **No uses `pnpm run db:push` para la base local**: ese comando usa `.env.api` y puede apuntar a Aiven. Para la oficina usa siempre `pnpm run db:push:local`.
+1. Abre la URL de producción de Render desde un navegador moderno y con conexión a internet.
+2. Inicia sesión con las credenciales de acceso remoto configuradas para la aplicación.
 
 ---
 
 <a id="seccion-8"></a>
 ## 8. 🌐 Ponerlo en internet y respaldarlo (Render + Aiven + R2)
 
-Render ejecuta el API y Aiven conserva la base PostgreSQL principal. El computador de la oficina también puede seguir operando contra su PostgreSQL local cuando no tiene internet; luego sincroniza los cambios.
+Render ejecuta el API y Aiven conserva la base PostgreSQL principal. La aplicación web requiere internet y guarda únicamente en la nube.
 
 ### 8.1 Papel de cada servicio
 
@@ -598,7 +594,7 @@ Render ejecuta el API y Aiven conserva la base PostgreSQL principal. El computad
 
 ### 8.2 Desplegar en Render
 
-Antes de fusionar o desplegar cambios, completa los pasos de configuración de esta sección y el [procedimiento de primer arranque de sincronización](#primer-arranque-aiven-a-pc), incluidos los requisitos previos de la base de datos.
+El procedimiento de sincronización local de esta sección está pausado. No es requisito para desplegar ni operar la web. `LOCAL_SYNC_ENABLED` debe permanecer sin configurar o en `false` en producción.
 
 Para migraciones SQL aditivas, como llegadas de compras y servicios asignados a créditos, ejecútalas primero contra la base de producción de Aiven y confirma que terminaron correctamente antes de desplegar el API. El cambio de registro de llegadas de compras se aplica con `pnpm run db:migrate:compras`, que carga `.env.api`, valida que el destino sea Aiven y agrega las columnas sin alterar los registros existentes. El SQL está en [`20261113_compras_llegada.sql`](./lib/db/migrations/20261113_compras_llegada.sql). Los servicios asignados a créditos se habilitan con `pnpm run db:migrate:servicios-creditos`, que agrega y verifica la columna `tipo_servicio` de forma no destructiva; su SQL está en [`20261117_servicios_creditos.sql`](./lib/db/migrations/20261117_servicios_creditos.sql).
 
@@ -615,17 +611,14 @@ La eliminación del seguimiento de pagos de seguro es destructiva y requiere otr
    |---|---|
    | `DATABASE_URL` | cadena PostgreSQL de Aiven |
    | `NODE_ENV` | `production` |
-   | `SYNC_CAPTURE_REMOTE` | `true` |
+   | `LOCAL_SYNC_ENABLED` | `false` o sin configurar |
    | `CLAVE_ACCESO_REMOTO` | una clave privada para abrir la aplicación |
-   | `SYNC_TOKEN` | secreto aleatorio de al menos 32 bytes; también se configura en `.env.local` |
    | `TRUST_PROXY_HOPS` | `1` para Render detrás de un proxy |
    | `CORS_ORIGINS` | origen web autorizado, solo si el frontend se sirve desde otro dominio |
    | `NODE_VERSION` | `24` |
 5. Clic en **"Create Web Service"** y espera a que termine; Render te mostrará la dirección pública de tu servicio.
 
-Genera el token con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Guarda el mismo valor en Render y en `.env.local`, y no lo publiques ni lo subas a Git. Los scripts `sync:local` y `sync:pull` lo envían como `X-Sync-Token`; sin este token la sincronización se rechaza. El límite de intentos de acceso es de 5 fallos por IP cada 15 minutos y se guarda en memoria, por lo que está pensado para una sola instancia. `TRUST_PROXY_HOPS` debe corresponder al número real de proxies confiables; verifica esa configuración antes de usar el límite en producción.
-
-La dirección que Render entrega, seguida de `/api`, es la que se debe poner en `SYNC_REMOTE_API_URL` del computador local. No pongas allí `DATABASE_URL` ni una URL de PostgreSQL, Cloudflare o Supabase.
+`SYNC_TOKEN` y `SYNC_CAPTURE_REMOTE` pertenecen al flujo legado de sincronización; no son necesarios para el funcionamiento web actual. No habilites la sincronización local en Render. El límite de intentos de acceso es de 5 fallos por IP cada 15 minutos y se guarda en memoria, por lo que está pensado para una sola instancia. `TRUST_PROXY_HOPS` debe corresponder al número real de proxies confiables; verifica esa configuración antes de usar el límite en producción.
 
 Después de desplegar, prueba desde el navegador:
 
@@ -633,23 +626,19 @@ Después de desplegar, prueba desde el navegador:
 https://TU-SERVICIO.onrender.com/api/healthz
 ```
 
-Debe responder con un estado correcto. Si no responde, no programes todavía `sync:local`.
+Debe responder con un estado correcto antes de usar la aplicación.
 
-#### Acceso remoto y sincronización autenticada
+#### Acceso remoto
 
 - Configura `CLAVE_ACCESO_REMOTO` en Render para proteger la aplicación. Tras iniciar sesión, el navegador recibe una cookie `investillo_sesion` aleatoria, `HttpOnly`, `SameSite=Lax` y con expiración de 30 días; el servidor guarda solo el hash en `sesiones_acceso`. Cerrar sesión revoca la sesión de ese navegador/perfil. La tabla se crea automáticamente al iniciar sesión y la limpieza periódica de operaciones elimina sesiones vencidas.
-- Configura `SYNC_TOKEN` con el mismo secreto aleatorio en Render y `.env.local`. Genéralo con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` y no lo compartas ni lo subas a Git. Se necesita para subir y descargar cambios; los scripts lo envían mediante `X-Sync-Token` y, sin él, la API rechaza las solicitudes de sincronización.
-- Para preparar la primera sincronización Aiven→PC, sigue completo el procedimiento **[Primer arranque de la sincronización (Aiven a PC)](#primer-arranque-aiven-a-pc)**. En este procedimiento Aiven permanece intacta: se archivan los pendientes históricos y se reinicia la metadata únicamente en la copia local.
-- `sync:init` compara en las dos bases la cantidad de filas y el ID máximo de cada tabla de negocio. Solo guarda el cursor y las 21 huellas iniciales si coinciden. No hay una opción para saltarse esa comprobación; si ya hay cursor sin punto de partida completo, el comando se detiene sin borrar ni modificar datos.
-- `sync:status` informa si el punto de partida está ausente, incompleto o completo; muestra el cursor remoto, los eventos por origen y estado, y advierte si hay eventos anteriores a la fecha guardada en la huella base.
-- La descarga confirma a Render el último cursor aplicado (`/api/sync/ack`). El limpiador conserva los eventos remotos mientras no tengan acuse; una vez confirmados, quedan sujetos a la retención normal de 60 días. Esta confirmación está diseñada para una sola PC sincronizadora.
+- La sincronización entre PostgreSQL local y Render está pausada. Los siguientes procedimientos de sincronización se conservan como referencia técnica y no deben ejecutarse para desplegar o usar la web.
 - En Render configura `TRUST_PROXY_HOPS` con el número real de proxies confiables. Para la configuración habitual de Render se usa `1`; verifica el recorrido de red antes de habilitar el servicio. Es obligatorio en producción cuando `CLAVE_ACCESO_REMOTO` está activa. El límite de acceso es de cinco fallos por IP en 15 minutos y se mantiene en memoria, adecuado para una sola instancia.
 - La política CSP de Helmet se mantiene desactivada para no interferir con los estilos, fuentes ni PWA; se habilitan las demás cabeceras de seguridad y `Referrer-Policy: same-origin`.
 
 <a id="primer-arranque-aiven-a-pc"></a>
-#### Primer arranque de la sincronización (Aiven a PC)
+#### Referencia histórica pausada: primer arranque de sincronización (Aiven a PC)
 
-Este procedimiento prepara una instalación limpia del portátil usando Aiven como fuente de verdad. Render ejecuta el API. **Aiven no se modifica en este procedimiento**: la copia de eventos antiguos, el cambio de estado y el reinicio de metadata se hacen únicamente en la base restaurada del portátil. No continúes si hay información local que no esté en Aiven, si el respaldo no se puede leer o si hay escrituras activas.
+**No ejecutes este procedimiento.** La sincronización local está pausada y la aplicación web trabaja online-only. El contenido siguiente se conserva únicamente para referencia futura; no habilites `LOCAL_SYNC_ENABLED` ni configures tareas de sincronización en producción.
 
 1. **Protege la instalación anterior.** Confirma que no haya información de prueba o cambios del portátil que no estén en Aiven. Guarda `.env.local` y cualquier archivo que quieras conservar fuera de la carpeta que reinstalarás. No borres la base anterior hasta validar la nueva.
 
@@ -1224,12 +1213,11 @@ Para que sepas qué esperar y qué no:
 
 - La oficina está documentada para Windows y PowerShell; CI también ejecuta validaciones en Linux. Usa PostgreSQL client tools 18 o posterior.
 - **No existe integración con contabilidad formal (PUC/NIIF) ni facturación electrónica DIAN** — se decidió, por ahora, que el sistema se enfoque solo en control interno.
-- No hay pruebas automáticas de interfaz; los flujos visuales y offline deben comprobarse manualmente en un navegador.
+- No hay pruebas automáticas de interfaz; los flujos visuales deben comprobarse manualmente en un navegador. Las operaciones de la web requieren conexión.
 - El candado de reintentos por `X-Operation-Id` está en memoria y presupone una sola instancia del API. La base protege contra mutaciones duplicadas entre instancias, pero una repetición simultánea podría recibir un conflicto en vez de la respuesta anterior.
 - La protección del respaldo contra restaurar sobre el origen compara host, puerto y nombre de base; no detecta que un alias de pooler y una conexión directa puedan llegar a la misma base.
-- La base PostgreSQL local permite operar sin internet. Revisa los logs y el estado de la cola antes de asumir que una operación llegó a Aiven.
-- La cola offline del navegador y la cola de sincronización de PostgreSQL son capas distintas. La primera conserva solicitudes que el navegador no pudo enviar; la segunda conserva cambios locales para subirlos cuando vuelva la conexión. No borres los datos del navegador ni las filas pendientes de la base sin revisar antes su estado.
-- El diálogo global informa sobre operaciones encoladas o que no pudieron guardarse. Una operación encolada ya está pendiente de sincronización, no significa que ya haya llegado a Aiven.
+- La web no guarda operaciones para trabajar offline. Si falla la conexión, confirma el resultado antes de reintentar una operación.
+- Las tablas y scripts de sincronización local se mantienen como referencia, pero el flujo está pausado. No borres datos locales históricos sin revisarlos primero.
 - Render ejecuta el API; Aiven es la base principal. Supabase es solamente una réplica auxiliar de respaldo y puede no tener el último estado si un respaldo falla.
 - La importación masiva de clientes detecta duplicados por nombre y por teléfono (compara solo los dígitos, sin importar el formato) — si un número ya está en uso, esa fila queda separada para revisión manual, no se omite en silencio. Correo no se valida contra duplicados.
 - Las respuestas de sincronización HTTP `409` quedan en conflicto y no se reintentan solas. Los errores transitorios se reintentan según su tipo; las operaciones con error deben revisarse antes de reactivarlas.
@@ -1246,13 +1234,11 @@ Para que sepas qué esperar y qué no:
 <a id="seccion-11"></a>
 ## 11. ✅ Consejos para que todo funcione bien
 
-- Programa `pnpm run backup` al menos una vez al día y revisa que los pasos local, réplica y R2 terminen como se espera.
+- Programa `pnpm run backup` al menos una vez al día y revisa que la copia de seguridad y sus destinos configurados terminen como se espera.
 - Conserva respaldos fuera del computador y realiza una prueba periódica de restauración en una base aislada.
 - Antes de actualizar el esquema, confirma la base destino, toma un respaldo y sigue el procedimiento de migración documentado.
 - Después de un cambio importante, ejecuta `pnpm run typecheck` y `pnpm run build` antes de reiniciar producción.
-- **No borres "Cookies y datos de sitios"** del navegador en el computador principal — ahí es donde vive la información guardada mientras no hay internet. Borrar solo el historial de navegación sí es seguro.
-- Si aparece una operación pendiente, no borres los datos del sitio ni reinstales el navegador hasta confirmar si ya se sincronizó o si debes exportar una copia local.
-- Usa el botón **"Guardar copia local"** de la barra superior antes de apagar el equipo, si trabajaste sin conexión y no alcanzaste a confirmar que sincronizó.
+- Si una escritura falla por conexión, verifica primero su resultado en la aplicación antes de repetirla.
 - Antes de construir cualquier módulo de contabilidad en el futuro, **defínelo primero con un contador certificado** — evita errores costosos de mapeo frente a la DIAN.
 
 ---
@@ -1271,6 +1257,8 @@ Los precios, límites de almacenamiento, retención y condiciones de suspensión
 
 <a id="seccion-13"></a>
 ## 13. 🔄 Mapa de sincronización
+
+> **Referencia técnica pausada:** el flujo descrito abajo no está habilitado para la aplicación web. No lo ejecutes ni programes; se conserva únicamente como antecedente para una futura app de escritorio.
 
 ```text
 Ventas en la oficina
@@ -1304,6 +1292,8 @@ No edites directamente una base mientras el outbox tenga eventos sin procesar: p
 <a id="seccion-14"></a>
 ## 14. ✅ Garantías y resolución de conflictos
 
+> **Nota:** la idempotencia `X-Operation-Id` sigue protegiendo las escrituras web. Los detalles de outbox, conflictos y sincronización local de abajo describen el flujo legado pausado, no el funcionamiento online actual.
+
 ### Escrituras e idempotencia
 
 - En las rutas integradas, la fila de negocio, el evento de salida y la operación procesada se confirman juntos. Los fallos simulados de las pruebas verifican que no queden escrituras parciales.
@@ -1320,7 +1310,7 @@ No edites directamente una base mientras el outbox tenga eventos sin procesar: p
 3. Si Render o Aiven no responden, conserva la operación pendiente y el log. La próxima ejecución puede reintentar un error transitorio; no copies datos manualmente entre bases.
 4. Si el mismo recurso se modificó remotamente después del último pull, la edición o eliminación local puede quedar en conflicto para evitar sobrescribir cambios no descargados. Ejecuta la descarga y resuelve el caso manualmente antes de volver a subir.
 
-La comprobación diaria revisa referencias huérfanas, diferencias entre `total_ganado` y sus distribuciones, eventos de sincronización en error/conflicto o pendientes por más de 72 horas desde `SYNC_FECHA_CORTE`, stock negativo, créditos sobre-abonados, líneas de crédito desalineadas y precios de venta inferiores al costo. Los pendientes locales anteriores al corte se muestran como historial ignorado, no como una alarma. El reporte señala problemas; no los corrige automáticamente. Los eventos ya sincronizados se conservan hasta 60 días y después pueden eliminarse mediante el proceso de limpieza.
+La comprobación diaria revisa referencias huérfanas, diferencias entre `total_ganado` y sus distribuciones, eventos de sincronización en error/conflicto o pendientes por más de 72 horas desde `SYNC_FECHA_CORTE`, stock negativo, créditos sobre-abonados, líneas de crédito desalineadas y precios de venta inferiores al costo. Los pendientes locales anteriores al corte se muestran como historial ignorado, no como una alarma. El reporte señala problemas; no los corrige automáticamente. Los detalles de sincronización son históricos y no implican que la sincronización local esté habilitada.
 
 <a id="seccion-15"></a>
 ## 15. 🧰 CI, respaldos y mantenimiento
@@ -1364,9 +1354,10 @@ No escribas valores reales en el README, en capturas, tickets ni commits. Usa lo
 | `CORS_ORIGINS` | API / Render | Lista opcional, separada por comas, de orígenes web permitidos. El frontend servido por el mismo API no necesita agregarse. |
 | `CLAVE_ACCESO_REMOTO` | Render | Clave de acceso a la aplicación remota. Configúrala en producción; nunca la publiques. |
 | `TRUST_PROXY_HOPS` | Render | Número de proxies confiables. Debe corresponder a la topología real; el despliegue documentado en Render usa `1`. |
-| `SYNC_TOKEN` | Render y `.env.local` | Secreto compartido obligatorio para sincronizar. Usa el mismo valor en ambos lados y al menos 32 bytes. |
-| `SYNC_CAPTURE_REMOTE` | Render | Debe estar en `true` para capturar las escrituras remotas que alimentan el pull. |
-| `SYNC_REMOTE_API_URL` | `.env.local` | URL HTTPS del API de Render con `/api`; no es una URL de PostgreSQL. |
+| `LOCAL_SYNC_ENABLED` | Render | Déjala sin configurar o en `false`; solo habilita la sincronización local legada cuando vale `true`. |
+| `SYNC_TOKEN` | Entornos de sincronización legada | Secreto técnico para scripts antiguos; no es necesario para la web actual. No lo compartas ni lo publiques. |
+| `SYNC_CAPTURE_REMOTE` | Referencia histórica | No habilita por sí sola el flujo actual; la sincronización local está pausada. |
+| `SYNC_REMOTE_API_URL` | Configuración local legada | URL HTTPS del API; solo para herramientas antiguas, no requerida por la web actual. |
 | `SYNC_ENTORNO` | Verificador; `.env.api`, `.env.local` y GitHub Actions | Obligatoria para `pnpm run verificar`: `portatil` o `servidor`. No identifica la base automáticamente; quien ejecuta el verificador debe configurarla. |
 | `SYNC_FECHA_CORTE` | Verificador; `.env.api`, `.env.local` y GitHub Actions | Fecha `YYYY-MM-DD` a partir de la cual se alertan pendientes locales antiguos. Por defecto: `2026-11-01`. Errores y conflictos locales se siguen reportando sin filtro de fecha. |
 | `DISABLE_BACKGROUND_JOBS` | API | Si vale `true`, desactiva los trabajos periódicos del proceso. Normalmente se deja sin configurar. |
@@ -1389,7 +1380,7 @@ No escribas valores reales en el README, en capturas, tickets ni commits. Usa lo
 
 `import.meta.env.BASE_URL` es un valor derivado que inyecta Vite, no una variable secreta que debas copiar a un archivo. `PATH`, `TEMP`, `TMP`, `USERPROFILE`, `SystemRoot` y `ComSpec` son variables heredadas del sistema operativo y algunas pruebas las usan para crear directorios temporales o invocar comandos; no son configuración de negocio.
 
-Respecto a `main`, las variables añadidas para endurecer el flujo de esta rama son `SYNC_TOKEN`, `TRUST_PROXY_HOPS` y `DISABLE_BACKGROUND_JOBS`; los parámetros `SYNC_PAGE_SIZE`, `SYNC_TEST_ALLOW_LOCAL_HTTP`, `SYNC_TEST_DATABASE_LOCAL` y `SYNC_TEST_DATABASE_REMOTE` son exclusivos de pruebas. `SOURCE_DATABASE_URL` y `AIVEN_DATABASE_URL` conservan sus nombres, pero su uso documentado es Aiven como origen y Supabase como destino auxiliar.
+`TRUST_PROXY_HOPS` y `DISABLE_BACKGROUND_JOBS` configuran el API actual. `SYNC_TOKEN` y las tablas/variables de sincronización local pertenecen al flujo legado pausado; los parámetros `SYNC_PAGE_SIZE`, `SYNC_TEST_ALLOW_LOCAL_HTTP`, `SYNC_TEST_DATABASE_LOCAL` y `SYNC_TEST_DATABASE_REMOTE` son exclusivos de pruebas. `SOURCE_DATABASE_URL` y `AIVEN_DATABASE_URL` conservan sus nombres, pero su uso documentado es Aiven como origen y Supabase como destino auxiliar.
 
 ---
 

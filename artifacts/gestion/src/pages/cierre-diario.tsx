@@ -3,7 +3,6 @@ import { Layout } from "@/components/Layout";
 import { useGetTrabajadores } from "@workspace/api-client-react";
 import { formatCurrency } from "@/lib/utils";
 import { Calculator, Plus, Trash2, ChevronDown, ChevronUp, Save, CheckCircle, Pencil, Users, X } from "lucide-react";
-import { encolarOperacion, obtenerIdOperacionOffline } from "@/lib/offline-db";
 import { toast } from "@/hooks/use-toast";
 import { CalculadoraCierre } from "@/components/CalculadoraCierre";
 import { Calculator as CalcIcon } from "lucide-react";
@@ -727,16 +726,15 @@ export default function CierreDiario() {
         return;
       }
       if (esOperacionOfflineNoGuardada(e)) return;
-      const operationId = obtenerIdOperacionOffline(e);
-      if (navigator.onLine && !operationId) {
-        alert("Error al guardar: " + e);
-      } else {
-        await encolarOperacion({ operationId, tipo: "cierre_diario", metodo: "POST", endpoint: "/cierre-diario", payload: { fecha, datos, totalPagar: grandTotal } });
-        setEditado(false);
-        toast({ title: "Guardado sin conexión", description: "Este cierre diario se sincronizará automáticamente cuando vuelva internet." });
-        setGuardadoOk(true);
-        setTimeout(() => setGuardadoOk(false), 3000);
-      }
+      toast({
+        title: "No se pudo guardar el cierre",
+        description: navigator.onLine
+          ? e instanceof Error
+            ? e.message
+            : String(e)
+          : "Se necesita conexión a internet. El cierre no se guardó localmente.",
+        variant: "destructive",
+      });
     } finally {
       setGuardando(false);
     }
