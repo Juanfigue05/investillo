@@ -1356,7 +1356,7 @@ No escribas valores reales en el README, en capturas, tickets ni commits. Usa lo
 | `TRUST_PROXY_HOPS` | Render | Número de proxies confiables. Debe corresponder a la topología real; el despliegue documentado en Render usa `1`. |
 | `LOCAL_SYNC_ENABLED` | Render | Déjala sin configurar o en `false`; solo habilita la sincronización local legada cuando vale `true`. |
 | `SYNC_TOKEN` | Entornos de sincronización legada | Secreto técnico para scripts antiguos; no es necesario para la web actual. No lo compartas ni lo publiques. |
-| `SYNC_CAPTURE_REMOTE` | Referencia histórica | No habilita por sí sola el flujo actual; la sincronización local está pausada. |
+| `SYNC_CAPTURE_REMOTE` | Sincronización legada | Controla la captura remota solo cuando `LOCAL_SYNC_ENABLED=true`; mantén ambos desactivados en producción mientras la sincronización esté pausada. |
 | `SYNC_REMOTE_API_URL` | Configuración local legada | URL HTTPS del API; solo para herramientas antiguas, no requerida por la web actual. |
 | `SYNC_ENTORNO` | Verificador; `.env.api`, `.env.local` y GitHub Actions | Obligatoria para `pnpm run verificar`: `portatil` o `servidor`. No identifica la base automáticamente; quien ejecuta el verificador debe configurarla. |
 | `SYNC_FECHA_CORTE` | Verificador; `.env.api`, `.env.local` y GitHub Actions | Fecha `YYYY-MM-DD` a partir de la cual se alertan pendientes locales antiguos. Por defecto: `2026-11-01`. Errores y conflictos locales se siguen reportando sin filtro de fecha. |

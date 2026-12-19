@@ -9,6 +9,7 @@ const METODOS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export const capturarCambiosRemotos: RequestHandler = (req, res, next) => {
   if (
     process.env.LOCAL_SYNC_ENABLED !== "true" ||
+    process.env.SYNC_CAPTURE_REMOTE !== "true" ||
     !METODOS.has(req.method) ||
     req.header("x-sync-apply")
   ) {

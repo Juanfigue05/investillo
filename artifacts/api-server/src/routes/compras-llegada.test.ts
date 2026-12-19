@@ -14,6 +14,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 const syncToken = "orden-11-test-sync-token-more-than-32-bytes";
+vi.stubEnv("LOCAL_SYNC_ENABLED", "true");
 vi.stubEnv("SYNC_TOKEN", syncToken);
 const { default: app } = await import("../app");
 
