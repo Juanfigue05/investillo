@@ -104,7 +104,13 @@ export default function Dashboard() {
   const [granularidad, setGranularidad] = useState<Granularidad>("mes");
   const [rangoReporte, setRangoReporte] = useState(() => obtenerRangoInicial("mes"));
   const [productosAgotandoColapsados, setProductosAgotandoColapsados] = useState(leerProductosAlertaColapsados);
-  const { data: dashboard, isLoading } = useGetDashboard();
+  const {
+    data: dashboard,
+    isLoading,
+    isFetching,
+    error: dashboardError,
+    refetch: refetchDashboard,
+  } = useGetDashboard();
   const { data: alertas } = useGetAlertasStock();
 
   useEffect(() => {
@@ -134,11 +140,33 @@ export default function Dashboard() {
     { id: "combinado", titulo: "Combinado" },
   ];
 
-  if (isLoading || !dashboard) {
+  if (isLoading && !dashboard) {
     return (
       <Layout>
         <div className="flex items-center justify-center h-full">
           <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (!dashboard) {
+    return (
+      <Layout>
+        <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4 p-6 text-center">
+          <p role="alert" className="text-sm text-destructive">
+            {dashboardError instanceof Error
+              ? dashboardError.message
+              : "No se pudo cargar el resumen del sistema."}
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetchDashboard()}
+            disabled={isFetching}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          >
+            {isFetching ? "Reintentando..." : "Reintentar"}
+          </button>
         </div>
       </Layout>
     );

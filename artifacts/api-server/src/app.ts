@@ -8,7 +8,10 @@ import { logger } from "./lib/logger";
 import cookieParser from "cookie-parser";
 import { capturarCambiosRemotos } from "./middlewares/capturar-cambios-remotos";
 import { bloqueoOperacion } from "./middlewares/bloqueo-operacion";
-import { bloqueoAccesoRemoto } from "./middlewares/acceso-remoto";
+import {
+  bloqueoAccesoRemoto,
+  esRecursoEstaticoPublico,
+} from "./middlewares/acceso-remoto";
 import { rechazarCuerpoComprimido } from "./middlewares/rechazar-cuerpo-comprimido";
 
 const app: Express = express();
@@ -119,6 +122,10 @@ app.use(
   }),
 );
 app.use((req, res, next) => {
+  if (esRecursoEstaticoPublico(req)) {
+    res.sendStatus(404);
+    return;
+  }
   if (req.path.startsWith("/api")) {
     next();
     return;

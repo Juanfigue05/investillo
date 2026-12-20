@@ -4,6 +4,16 @@ const MENSAJES_POR_ESTADO: Record<number, string> = {
   409: "El servidor rechazó el cambio por un conflicto. Actualiza la información e inténtalo de nuevo.",
 };
 
+class ErrorRespuestaApi extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ErrorRespuestaApi";
+  }
+}
+
 function mensajeHttp(status: number): string {
   if (MENSAJES_POR_ESTADO[status]) return MENSAJES_POR_ESTADO[status];
   if (status >= 500) return "El servidor tuvo un problema al guardar. Inténtalo más tarde.";
@@ -68,7 +78,10 @@ export async function leerRespuestaApi<T>(
   }
 
   if (!response.ok) {
-    throw new Error(mensajeDelServidor(body) || mensajeHttp(response.status));
+    throw new ErrorRespuestaApi(
+      response.status,
+      mensajeDelServidor(body) || mensajeHttp(response.status),
+    );
   }
   return body as T;
 }
