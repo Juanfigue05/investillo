@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { shouldRetryQuery } from "./queryClient";
 import { leerRespuestaApi } from "./respuesta-api";
 
 test("devuelve el contenido de una respuesta exitosa", async () => {
@@ -28,6 +29,31 @@ test("ofrece un mensaje claro para un error 500 sin cuerpo JSON", async () => {
     leerRespuestaApi(new Response("error", { status: 500 })),
     { message: "El servidor tuvo un problema al guardar. Inténtalo más tarde." },
   );
+});
+
+test("conserva el estado HTTP para que las consultas no reintenten respuestas 429", async () => {
+  await assert.rejects(
+    leerRespuestaApi(new Response("demasiadas solicitudes", { status: 429 })),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === "El servidor respondió con un error (HTTP 429)." &&
+      "status" in error &&
+      error.status === 429,
+  );
+});
+
+test("reintenta una sola vez errores de red o servidor, pero no errores HTTP del cliente", () => {
+  const error429 = Object.assign(new Error("demasiadas solicitudes"), {
+    status: 429,
+  });
+  const error502 = Object.assign(new Error("servicio no disponible"), {
+    status: 502,
+  });
+
+  assert.equal(shouldRetryQuery(0, error429), false);
+  assert.equal(shouldRetryQuery(0, error502), true);
+  assert.equal(shouldRetryQuery(1, error502), false);
+  assert.equal(shouldRetryQuery(0, new TypeError("fetch failed")), true);
 });
 
 test("traduce fallos de red", async () => {

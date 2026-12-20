@@ -54,6 +54,24 @@ function esSolicitudSincronizacion(req: Request): boolean {
   );
 }
 
+export function esRecursoEstaticoPublico(req: Request): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  return (
+    req.path.startsWith("/assets/") ||
+    req.path.startsWith("/images/") ||
+    req.path.startsWith("/workbox-") ||
+    [
+      "/favicon.svg",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/manifest.webmanifest",
+      "/opengraph.jpg",
+      "/registerSW.js",
+      "/sw.js",
+    ].includes(req.path)
+  );
+}
+
 const HTML_FORMULARIO = (error?: string) => `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -107,6 +125,11 @@ export function bloqueoAccesoRemoto(
         .json({ error: "Autenticación de sincronización requerida" });
       return;
     }
+    next();
+    return;
+  }
+
+  if (esRecursoEstaticoPublico(req)) {
     next();
     return;
   }

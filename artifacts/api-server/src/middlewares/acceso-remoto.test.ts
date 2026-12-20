@@ -51,6 +51,8 @@ async function crearApp() {
   app.get("/api/sync/pull", (_req, res) => res.json({ ok: true }));
   app.get("/api/sync/huella", (_req, res) => res.json({ ok: true }));
   app.get("/api/datos", (_req, res) => res.json({ ok: true }));
+  app.get("/manifest.webmanifest", (_req, res) => res.json({ name: "Investillo" }));
+  app.get("/assets/app.js", (_req, res) => res.type("text/javascript").send("ok"));
   app.post("/api/datos", (_req, res) => res.json({ ok: true }));
   return app;
 }
@@ -142,6 +144,20 @@ describe("bloqueoAccesoRemoto", () => {
       .get("/api/sync/pull")
       .set("X-Sync-Token", TOKEN)
       .expect(503, { error: "La sincronización local está pausada" });
+  });
+
+  it("permite cargar recursos estáticos públicos sin abrir las rutas de datos", async () => {
+    vi.stubEnv("SYNC_TOKEN", "");
+    vi.stubEnv("CLAVE_ACCESO_REMOTO", "clave-configurada");
+    const app = await crearApp();
+
+    await request(app)
+      .get("/manifest.webmanifest")
+      .expect(200, { name: "Investillo" });
+    await request(app).get("/assets/app.js").expect(200, "ok");
+    await request(app)
+      .get("/api/datos")
+      .expect(401);
   });
 
   it("limita a cinco intentos fallidos de clave por ventana", async () => {

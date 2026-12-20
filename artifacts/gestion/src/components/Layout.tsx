@@ -51,7 +51,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     query: {
       queryKey: getGetAlertasStockQueryKey(),
       enabled: alertasHabilitadas,
-      refetchInterval: alertasHabilitadas ? 4000 : false,
+      refetchInterval: alertasHabilitadas ? 60_000 : false,
     },
   });
   const [trabajadores, setTrabajadores] = useState<any[]>([]);
