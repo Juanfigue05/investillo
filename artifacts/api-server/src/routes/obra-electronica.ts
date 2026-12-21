@@ -66,6 +66,7 @@ router.post("/", async (req, res) => {
     const ya = await operacionYaProcesada(tx, operationId);
     if (ya) return { yaProcesado: ya } as const;
     if (!fecha) return { error: "La fecha es obligatoria", status: 400 } as const;
+    if (!String(numeroFactura || "").trim()) return { error: "El número de factura es obligatorio", status: 400 } as const;
     if (
       trabajadoresSolicitados.length === 0 ||
       trabajadoresSolicitados.some(({ trabajadorId, valor }) => !Number.isInteger(trabajadorId) || valor < 0) ||
@@ -123,8 +124,8 @@ router.put("/:id", async (req, res) => {
   const resultado = await db.transaction(async (tx) => {
     const ya = await operacionYaProcesada(tx, operationId);
     if (ya) return { yaProcesado: ya } as const;
-    if (!Number.isInteger(id) || !req.body.fecha || valor <= 0) {
-      return { error: "Fecha y valor válido son obligatorios", status: 400 } as const;
+    if (!Number.isInteger(id) || !req.body.fecha || !String(req.body.numeroFactura || "").trim() || valor <= 0) {
+      return { error: "Número de factura, fecha y valor válido son obligatorios", status: 400 } as const;
     }
     const [registro] = await tx.update(obraElectronicaTable).set({
       fecha: req.body.fecha,

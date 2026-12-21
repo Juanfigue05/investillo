@@ -94,7 +94,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [obraNumeroFactura, setObraNumeroFactura] = useState("");
   const [obraVehiculo, setObraVehiculo] = useState("");
   const [obraValor, setObraValor] = useState("");
-  const [mostrarObraFactura, setMostrarObraFactura] = useState(false);
   const [facturasObraRecientes, setFacturasObraRecientes] = useState(() => cargarSugerenciasRecientes(CLAVE_FACTURAS_OBRA));
   const [vehiculosObraRecientes, setVehiculosObraRecientes] = useState(() => cargarSugerenciasRecientes(CLAVE_VEHICULOS_OBRA));
   const [valoresObraRecientes, setValoresObraRecientes] = useState(() => cargarSugerenciasRecientes(CLAVE_VALORES_OBRA));
@@ -201,8 +200,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const guardarObraElectronica = async () => {
     setObraError("");
-    if (obraTrabajadoresSeleccionados.length === 0 || !obraFecha || !obraVehiculo.trim() || !obraValor.trim()) {
-      setObraError("Selecciona al menos un trabajador y completa fecha, vehículo y valor.");
+    if (obraTrabajadoresSeleccionados.length === 0 || !obraFecha || !obraNumeroFactura.trim() || !obraValor.trim()) {
+      setObraError("Selecciona al menos un trabajador y completa número de factura, fecha y valor.");
       return;
     }
     const textoValor = obraValor.trim().replace(/\s/g, "").replace(",", ".");
@@ -238,7 +237,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
       setObraNumeroFactura("");
       setObraVehiculo("");
       setObraValor("");
-      setMostrarObraFactura(false);
       window.dispatchEvent(new Event("obra-electronica-actualizada"));
     } catch (error) {
       if (esOperacionEncoladaOffline(error)) {
@@ -249,7 +247,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
         setObraNumeroFactura("");
         setObraVehiculo("");
         setObraValor("");
-        setMostrarObraFactura(false);
         return;
       }
       if (esOperacionOfflineNoGuardada(error)) return;
@@ -266,7 +263,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
     setObraNumeroFactura("");
     setObraVehiculo("");
     setObraValor(valoresObraRecientes[0] || "");
-    setMostrarObraFactura(false);
     setObraError("");
     setShowObraElectronica(true);
   };
@@ -413,33 +409,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-muted-foreground mb-1">Fecha</label>
-                    <input type="date" value={obraFecha} onChange={(e) => setObraFecha(e.target.value)} className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
+                    <label className="block text-xs text-muted-foreground mb-1">Fecha *</label>
+                    <input type="date" required value={obraFecha} onChange={(e) => setObraFecha(e.target.value)} className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
                   </div>
                   <div>
-                    <button type="button" aria-expanded={mostrarObraFactura} onClick={() => setMostrarObraFactura((mostrar) => !mostrar)} className="text-xs text-primary hover:underline">
-                      {mostrarObraFactura ? "Ocultar número de factura opcional" : "Agregar número de factura (opcional)"}
-                    </button>
-                    {mostrarObraFactura && (
-                      <div className="mt-2">
-                        <label className="block text-xs text-muted-foreground mb-1">Número factura</label>
-                        <input type="text" value={obraNumeroFactura} list="obra-electronica-facturas-recientes" onChange={(e) => setObraNumeroFactura(e.target.value)} placeholder="Número de factura" className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
-                        <datalist id="obra-electronica-facturas-recientes">
-                          {facturasObraRecientes.map((factura) => <option key={factura} value={factura} />)}
-                        </datalist>
-                      </div>
-                    )}
+                    <label className="block text-xs text-muted-foreground mb-1">Número factura *</label>
+                    <input type="text" required value={obraNumeroFactura} list="obra-electronica-facturas-recientes" onChange={(e) => setObraNumeroFactura(e.target.value)} placeholder="Número de factura" className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
+                    <datalist id="obra-electronica-facturas-recientes">
+                      {facturasObraRecientes.map((factura) => <option key={factura} value={factura} />)}
+                    </datalist>
                   </div>
                   <div>
-                    <label className="block text-xs text-muted-foreground mb-1">Placa o vehículo</label>
+                    <label className="block text-xs text-muted-foreground mb-1">Placa o vehículo (opcional)</label>
                     <input type="text" value={obraVehiculo} list="obra-electronica-vehiculos-recientes" onChange={(e) => setObraVehiculo(e.target.value)} placeholder="Ej. BTA 123" className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
                     <datalist id="obra-electronica-vehiculos-recientes">
                       {vehiculosObraRecientes.map((vehiculo) => <option key={vehiculo} value={vehiculo} />)}
                     </datalist>
                   </div>
                   <div>
-                    <label className="block text-xs text-muted-foreground mb-1">Valor total mano de obra (12,5 = $12.500)</label>
-                    <input type="text" inputMode="decimal" value={obraValor} list="obra-electronica-valores-recientes" onChange={(e) => setObraValor(e.target.value)} placeholder="60 o 12,5" className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
+                    <label className="block text-xs text-muted-foreground mb-1">Valor total mano de obra * (12,5 = $12.500)</label>
+                    <input type="text" required inputMode="decimal" value={obraValor} list="obra-electronica-valores-recientes" onChange={(e) => setObraValor(e.target.value)} placeholder="60 o 12,5" className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm" />
                     <p className="mt-1 text-[10px] text-muted-foreground">Se precarga el último valor usado; puedes cambiarlo.</p>
                     <datalist id="obra-electronica-valores-recientes">
                       {valoresObraRecientes.map((valor) => <option key={valor} value={valor} />)}

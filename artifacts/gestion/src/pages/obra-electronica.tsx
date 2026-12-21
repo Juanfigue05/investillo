@@ -120,6 +120,15 @@ export default function ObraElectronica() {
 
   const guardarEdicion = async () => {
     if (!editando || guardandoEdicion) return;
+    if (!borrador.fecha || !borrador.numeroFactura.trim() || !borrador.valor.trim()) {
+      alert("El número de factura, la fecha y el valor son obligatorios.");
+      return;
+    }
+    const valorEditado = valorMostrado(borrador.valor);
+    if (valorEditado <= 0) {
+      alert("El valor debe ser mayor que cero.");
+      return;
+    }
     setGuardandoEdicion(true);
     try {
       await leerRespuestaApi(fetch(`${API}/obra-electronica/${editando.id}`, {
@@ -268,16 +277,16 @@ export default function ObraElectronica() {
         {editando && <div className="no-print fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4">
           <div className="bg-card border border-border rounded-2xl p-5 w-full max-w-md space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center"><h2 className="font-bold">Editar obra electrónica</h2><button onClick={() => setEditando(null)}><X className="w-5 h-5" /></button></div>
-            <input type="date" value={borrador.fecha} onChange={(e) => setBorrador((p) => ({ ...p, fecha: e.target.value }))} className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
-            <input value={borrador.numeroFactura} list="obra-electronica-editar-facturas" onChange={(e) => setBorrador((p) => ({ ...p, numeroFactura: e.target.value }))} placeholder="Número de factura (opcional)" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
+            <input type="date" required value={borrador.fecha} onChange={(e) => setBorrador((p) => ({ ...p, fecha: e.target.value }))} className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
+            <input required value={borrador.numeroFactura} list="obra-electronica-editar-facturas" onChange={(e) => setBorrador((p) => ({ ...p, numeroFactura: e.target.value }))} placeholder="Número de factura *" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
             <datalist id="obra-electronica-editar-facturas">
               {facturasRecientes.map((factura) => <option key={factura} value={factura} />)}
             </datalist>
-            <input value={borrador.vehiculo} list="obra-electronica-editar-vehiculos" onChange={(e) => setBorrador((p) => ({ ...p, vehiculo: e.target.value }))} placeholder="Placa o vehículo" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
+            <input value={borrador.vehiculo} list="obra-electronica-editar-vehiculos" onChange={(e) => setBorrador((p) => ({ ...p, vehiculo: e.target.value }))} placeholder="Placa o vehículo (opcional)" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
             <datalist id="obra-electronica-editar-vehiculos">
               {vehiculosRecientes.map((vehiculo) => <option key={vehiculo} value={vehiculo} />)}
             </datalist>
-            <input value={borrador.valor} list="obra-electronica-editar-valores" onChange={(e) => setBorrador((p) => ({ ...p, valor: e.target.value }))} placeholder="Valor: 60 o 12,5" inputMode="decimal" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
+            <input required value={borrador.valor} list="obra-electronica-editar-valores" onChange={(e) => setBorrador((p) => ({ ...p, valor: e.target.value }))} placeholder="Valor *: 60 o 12,5" inputMode="decimal" className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm" />
             <datalist id="obra-electronica-editar-valores">
               {valoresRecientes.map((valor) => <option key={valor} value={valor} />)}
             </datalist>
