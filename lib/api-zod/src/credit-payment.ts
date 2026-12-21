@@ -8,6 +8,54 @@ export interface PaymentLineAllocation {
   value: number;
 }
 
+export interface PaymentLineCoverage {
+  completeUnits: number;
+  partialUnitValue: number;
+}
+
+export function getPaymentLineCoverage(
+  quantity: number,
+  unitPrice: number,
+  paidBefore: number,
+  paymentAmount: number,
+): PaymentLineCoverage {
+  if (
+    !Number.isFinite(quantity) ||
+    !Number.isFinite(unitPrice) ||
+    !Number.isFinite(paidBefore) ||
+    !Number.isFinite(paymentAmount) ||
+    quantity <= 0 ||
+    unitPrice <= 0
+  ) {
+    return { completeUnits: 0, partialUnitValue: 0 };
+  }
+
+  const paidAfter = Math.min(quantity * unitPrice, Math.max(0, paidBefore) + Math.max(0, paymentAmount));
+  const completeUnits = Math.min(quantity, Math.floor((paidAfter + 0.01) / unitPrice));
+  const partialUnitValue = Math.max(0, paidAfter - completeUnits * unitPrice);
+  return {
+    completeUnits,
+    partialUnitValue: partialUnitValue > 0.01 ? partialUnitValue : 0,
+  };
+}
+
+export function selectPaymentLinesForAmount(
+  amount: number,
+  balances: PaymentLineBalance[],
+): number[] {
+  if (!Number.isFinite(amount) || amount <= 0) return [];
+
+  let remaining = amount;
+  const selected: number[] = [];
+  for (const line of balances) {
+    if (line.remaining <= 0) continue;
+    selected.push(line.lineId);
+    remaining -= line.remaining;
+    if (remaining <= 0.01) break;
+  }
+  return selected;
+}
+
 export function calculatePaymentAllocations(
   amount: number,
   selectedLineIds: number[],

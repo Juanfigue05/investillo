@@ -33,7 +33,7 @@ import {
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { calculatePaymentAllocations, getMaximumPayment, orderAllocationsByCreditLines, readDailyIvaPreference } from "@workspace/api-zod";
+import { calculatePaymentAllocations, getMaximumPayment, getPaymentLineCoverage, orderAllocationsByCreditLines, readDailyIvaPreference, selectPaymentLinesForAmount } from "@workspace/api-zod";
 import {
   Plus,
   Trash2,
@@ -845,15 +845,107 @@ export default function Creditos() {
     }));
   };
 
+  const obtenerAsignacionesAbono = (credito: any, monto = Number(abono)) => {
+    const balances = balancesPago(credito);
+    const balancesSeleccionados = balances.filter((linea: any) =>
+      lineasSeleccionadas.includes(linea.lineId),
+    );
+    const idsEnOrden = selectPaymentLinesForAmount(monto, balancesSeleccionados);
+    return calculatePaymentAllocations(monto, idsEnOrden, balances);
+  };
+
+  const totalSeleccionadoAbono = (credito: any) => {
+    const balances = balancesPago(credito);
+    return balances
+      .filter((linea: any) => lineasSeleccionadas.includes(linea.lineId))
+      .reduce((total: number, linea: any) => total + linea.remaining, 0);
+  };
+
+  const descripcionCoberturaLinea = (credito: any, linea: any, valorAplicado: number) => {
+    const cantidad = Number(linea.cantidad) || 0;
+    const precioUnidad = parseNumberCO(linea.precioVenta);
+    if (cantidad <= 0 || precioUnidad <= 0) return "";
+
+    const pagoEditado = credito.abonos?.find((pago: any) => pago.id === editingAbonoId);
+    const valorPagoEditado = Number(
+      pagoEditado?.lineas?.find((detalle: any) => detalle.lineaId === linea.id)?.valor || 0,
+    );
+    const pagadoAntes = Math.max(0, Number(linea.valorAbonado || 0) - valorPagoEditado);
+    const cobertura = getPaymentLineCoverage(cantidad, precioUnidad, pagadoAntes, valorAplicado);
+    const detalleUnidades = `Unidades completas cubiertas: ${cobertura.completeUnits}/${cantidad}`;
+
+    return cobertura.partialUnitValue > 0 && cobertura.completeUnits < cantidad
+      ? `${detalleUnidades} + ${formatCurrency(cobertura.partialUnitValue)} abonados a la unidad ${cobertura.completeUnits + 1}`
+      : detalleUnidades;
+  };
+
+  const renderDetalleAsignacion = (credito: any, linea: any, valorAplicado: number) => {
+    const restante = balancesPago(credito).find((balance: any) => balance.lineId === linea.id)?.remaining || 0;
+    const pagoCompleto = valorAplicado >= restante - 0.01;
+    return (
+      <span className="block text-[10px] text-primary">
+        {pagoCompleto ? "Pago completo" : "Abono parcial"}: {formatCurrency(valorAplicado)}
+        {" · "}{descripcionCoberturaLinea(credito, linea, valorAplicado)}
+      </span>
+    );
+  };
+
   const cambiarMontoAbono = (credito: any, value: string) => {
     setAbono(value);
-    const pagoEditado = credito.abonos?.find((pago: any) => pago.id === editingAbonoId);
-    const maximo = getMaximumPayment(credito.valorCredito, credito.valorAbonado, pagoEditado?.valorTotal || 0);
-    if (Math.abs(Number(value) - maximo) < 0.01) {
-      setLineasSeleccionadas(balancesPago(credito).filter((linea: any) => linea.remaining > 0).map((linea: any) => linea.lineId));
-    } else {
-      setLineasSeleccionadas([]);
-    }
+    setLineasSeleccionadas(selectPaymentLinesForAmount(Number(value), balancesPago(credito)));
+  };
+
+  const alternarLineaSeleccionada = (credito: any, lineId: number) => {
+    setLineasSeleccionadas((prev) => {
+      const next = new Set(prev);
+      if (next.has(lineId)) next.delete(lineId);
+      else next.add(lineId);
+      return credito.lineas
+        .map((linea: any) => linea.id)
+        .filter((id: number) => next.has(id));
+    });
+  };
+
+  const renderResumenAbono = (credito: any) => {
+    const monto = Number(abono);
+    const asignaciones = obtenerAsignacionesAbono(credito, monto);
+    const totalAplicado = asignaciones.reduce((total, linea) => total + linea.value, 0);
+    const faltante = Math.max(0, monto - totalAplicado);
+    const disponibleSeleccionado = totalSeleccionadoAbono(credito);
+
+    return (
+      <div className="rounded-lg bg-muted/50 px-2.5 py-2 text-[11px] space-y-1" aria-live="polite">
+        <div className="flex justify-between gap-2">
+          <span>Valor del abono</span>
+          <span className="font-medium">{formatCurrency(Number.isFinite(monto) ? monto : 0)}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span>Disponible en productos seleccionados</span>
+          <span>{formatCurrency(disponibleSeleccionado)}</span>
+        </div>
+        <div className="flex justify-between gap-2 font-semibold">
+          <span>Total que se aplicará</span>
+          <span>{formatCurrency(totalAplicado)}</span>
+        </div>
+        {monto > 0 && faltante > 0.01 ? (
+          <p className="text-destructive">
+            Faltan {formatCurrency(faltante)} por asignar. Selecciona más productos o reduce el abono.
+          </p>
+        ) : monto > 0 ? (
+          <p className="text-green-600">El valor del abono está cubierto por la selección.</p>
+        ) : (
+          <p className="text-muted-foreground">Ingresa el valor para calcular qué productos se pueden pagar.</p>
+        )}
+      </div>
+    );
+  };
+
+  const puedeConfirmarAbono = (credito: any) => {
+    const monto = Number(abono);
+    if (!Number.isFinite(monto) || monto <= 0) return false;
+    const totalAplicado = obtenerAsignacionesAbono(credito, monto)
+      .reduce((total, linea) => total + linea.value, 0);
+    return Math.abs(totalAplicado - monto) <= 0.01;
   };
 
   const handleAbono = (c: any) => {
@@ -872,10 +964,10 @@ export default function Creditos() {
       alert(`El abono no puede superar ${formatCurrency(maxDisponible)}`);
       return;
     }
-    const selected = lineasSeleccionadas
-      .map((lineId) => c.lineas.find((linea: any) => linea.id === lineId))
+    const allocations = obtenerAsignacionesAbono(c, abonoNum);
+    const selected = allocations
+      .map((allocation) => c.lineas.find((linea: any) => linea.id === allocation.lineId))
       .filter(Boolean);
-    const allocations = calculatePaymentAllocations(abonoNum, lineasSeleccionadas, balancesPago(c));
     const lineasAbono = orderAllocationsByCreditLines(allocations.map((allocation) => ({ lineaId: allocation.lineId, valor: allocation.value })), c.lineas.map((linea: any) => linea.id));
     const sumaLineas = lineasAbono.reduce((suma: number, linea: any) => suma + linea.valor, 0);
     if (Math.abs(sumaLineas - abonoNum) > 0.01) {
@@ -2254,7 +2346,15 @@ export default function Creditos() {
                                         setShowPay(c.id);
                                         setEditingAbonoId(a.id);
                                         setAbono(String(a.valorTotal));
-                                        setLineasSeleccionadas([]);
+                                        setLineasSeleccionadas(selectPaymentLinesForAmount(
+                                          Number(a.valorTotal),
+                                          c.lineas.map((linea: any) => ({
+                                            lineId: linea.id,
+                                            remaining: linea.valorRestante + Number(
+                                              a.lineas?.find((detalle: any) => detalle.lineaId === linea.id)?.valor || 0,
+                                            ),
+                                          })),
+                                        ));
                                         setExpandedAbonos((s) => {
                                           const n = new Set(s);
                                           n.delete(c.id);
@@ -2347,11 +2447,12 @@ export default function Creditos() {
                           </p>
                           {c.lineas.length > 0 ? (
                             c.lineas.map((l: any) => {
-                              const disponible =
-                                editingAbonoId !== null
-                                  ? parseFloat(l.cantidad) *
-                                    parseNumberCO(l.precioVenta)
-                                  : l.valorRestante;
+                              const disponible = balancesPago(c).find(
+                                (balance: any) => balance.lineId === l.id,
+                              )?.remaining || 0;
+                              const asignacion = obtenerAsignacionesAbono(c).find(
+                                (linea) => linea.lineId === l.id,
+                              );
                               return (
                                 <label
                                   key={l.id}
@@ -2364,19 +2465,24 @@ export default function Creditos() {
                                         l.id,
                                       )}
                                       disabled={balancesPago(c).find((balance: any) => balance.lineId === l.id)?.remaining <= 0}
-                                      onChange={() =>
-                                        setLineasSeleccionadas((prev) => prev.includes(l.id) ? prev.filter((id) => id !== l.id) : [...prev, l.id])
-                                      }
+                                      onChange={() => alternarLineaSeleccionada(c, l.id)}
                                       className="w-3.5 h-3.5 accent-primary"
                                     />
-                                    <span className="truncate">
+                                    <span className="min-w-0 truncate">
                                       {l.cantidad} × {l.productoNombre}
+                                      {asignacion
+                                        ? renderDetalleAsignacion(c, l, asignacion.value)
+                                        : lineasSeleccionadas.includes(l.id) && Number(abono) > 0
+                                          ? <span className="block text-[10px] text-muted-foreground">No se aplica con este monto y orden.</span>
+                                          : null}
                                     </span>
                                   </span>
                                   <span
                                     className={`shrink-0 text-xs ${disponible <= 0 ? "text-green-500" : "text-muted-foreground"}`}
                                   >
-                                    {disponible <= 0
+                                    {asignacion
+                                      ? formatCurrency(asignacion.value)
+                                      : disponible <= 0
                                       ? "Pagado"
                                       : formatCurrency(disponible)}
                                   </span>
@@ -2388,6 +2494,7 @@ export default function Creditos() {
                               Edita el crédito para agregar productos.
                             </p>
                           )}
+                          {renderResumenAbono(c)}
                           <div className="flex gap-2 mt-3">
                             <button
                               onClick={resetPay}
@@ -2399,7 +2506,8 @@ export default function Creditos() {
                               onClick={() => handleAbono(c)}
                               disabled={
                                 abonarMutation.isPending ||
-                                editarAbonoMutation.isPending
+                                editarAbonoMutation.isPending ||
+                                !puedeConfirmarAbono(c)
                               }
                               className="flex-1 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-medium"
                             >
@@ -2570,7 +2678,15 @@ export default function Creditos() {
                                     setShowPay(c.id);
                                     setEditingAbonoId(a.id);
                                     setAbono(String(a.valorTotal));
-                                    setLineasSeleccionadas([]);
+                                    setLineasSeleccionadas(selectPaymentLinesForAmount(
+                                      Number(a.valorTotal),
+                                      c.lineas.map((linea: any) => ({
+                                        lineId: linea.id,
+                                        remaining: linea.valorRestante + Number(
+                                          a.lineas?.find((detalle: any) => detalle.lineaId === linea.id)?.valor || 0,
+                                        ),
+                                      })),
+                                    ));
                                     setExpandedAbonos((s) => {
                                       const n = new Set(s);
                                       n.delete(c.id);
@@ -2637,8 +2753,12 @@ export default function Creditos() {
                         Selecciona los productos:
                       </p>
                       {c.lineas.map((l: any) => {
-                        const tope =
-                          parseFloat(l.cantidad) * parseNumberCO(l.precioVenta);
+                        const tope = balancesPago(c).find(
+                          (balance: any) => balance.lineId === l.id,
+                        )?.remaining || 0;
+                        const asignacion = obtenerAsignacionesAbono(c).find(
+                          (linea) => linea.lineId === l.id,
+                        );
                         return (
                           <label
                             key={l.id}
@@ -2649,19 +2769,25 @@ export default function Creditos() {
                                 type="checkbox"
                                 checked={lineasSeleccionadas.includes(l.id)}
                                 disabled={balancesPago(c).find((balance: any) => balance.lineId === l.id)?.remaining <= 0}
-                                onChange={() => setLineasSeleccionadas((prev) => prev.includes(l.id) ? prev.filter((id) => id !== l.id) : [...prev, l.id])}
+                                onChange={() => alternarLineaSeleccionada(c, l.id)}
                                 className="w-3.5 h-3.5 accent-primary"
                               />
-                              <span className="truncate">
+                              <span className="min-w-0 truncate">
                                 {l.cantidad} × {l.productoNombre}
+                                {asignacion
+                                  ? renderDetalleAsignacion(c, l, asignacion.value)
+                                  : lineasSeleccionadas.includes(l.id) && Number(abono) > 0
+                                    ? <span className="block text-[10px] text-muted-foreground">No se aplica con este monto y orden.</span>
+                                    : null}
                               </span>
                             </span>
                             <span className="shrink-0 text-muted-foreground">
-                              {formatCurrency(tope)}
+                              {asignacion ? formatCurrency(asignacion.value) : formatCurrency(tope)}
                             </span>
                           </label>
                         );
                       })}
+                      {renderResumenAbono(c)}
                       <div className="flex gap-2 mt-3">
                         <button
                           onClick={resetPay}
@@ -2671,7 +2797,7 @@ export default function Creditos() {
                         </button>
                         <button
                           onClick={() => handleAbono(c)}
-                          disabled={editarAbonoMutation.isPending}
+                          disabled={editarAbonoMutation.isPending || !puedeConfirmarAbono(c)}
                           className="flex-1 py-1.5 bg-primary text-primary-foreground rounded-lg text-xs font-medium"
                         >
                           {editarAbonoMutation.isPending
