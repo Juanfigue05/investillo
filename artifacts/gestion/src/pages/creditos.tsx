@@ -883,7 +883,7 @@ export default function Creditos() {
     const restante = balancesPago(credito).find((balance: any) => balance.lineId === linea.id)?.remaining || 0;
     const pagoCompleto = valorAplicado >= restante - 0.01;
     return (
-      <span className="block text-[10px] text-primary">
+      <span className="block break-words text-[10px] leading-tight text-primary">
         {pagoCompleto ? "Pago completo" : "Abono parcial"}: {formatCurrency(valorAplicado)}
         {" · "}{descripcionCoberturaLinea(credito, linea, valorAplicado)}
       </span>
@@ -2390,7 +2390,7 @@ export default function Creditos() {
 
                       {/* Abono section */}
                       {showPay === c.id ? (
-                        <div className="bg-background rounded-xl p-3 border border-border mt-3 animate-in fade-in">
+                        <div className="min-w-0 overflow-hidden bg-background rounded-xl p-3 border border-border mt-3 animate-in fade-in">
                           <h4 className="text-xs font-semibold mb-2 text-foreground">
                             {editingAbonoId !== null
                               ? "✏️ Editar Pago"
@@ -2456,9 +2456,9 @@ export default function Creditos() {
                               return (
                                 <label
                                   key={l.id}
-                                  className="flex items-center justify-between gap-2 text-xs cursor-pointer py-1 border-b border-border/30 last:border-0"
+                                  className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 text-xs cursor-pointer py-1 border-b border-border/30 last:border-0"
                                 >
-                                  <span className="flex items-center gap-1.5">
+                                  <span className="flex min-w-0 items-start gap-1.5">
                                     <input
                                       type="checkbox"
                                       checked={lineasSeleccionadas.includes(
@@ -2466,9 +2466,9 @@ export default function Creditos() {
                                       )}
                                       disabled={balancesPago(c).find((balance: any) => balance.lineId === l.id)?.remaining <= 0}
                                       onChange={() => alternarLineaSeleccionada(c, l.id)}
-                                      className="w-3.5 h-3.5 accent-primary"
+                                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
                                     />
-                                    <span className="min-w-0 truncate">
+                                    <span className="min-w-0 flex-1 break-words">
                                       {l.cantidad} × {l.productoNombre}
                                       {asignacion
                                         ? renderDetalleAsignacion(c, l, asignacion.value)
@@ -2478,7 +2478,7 @@ export default function Creditos() {
                                     </span>
                                   </span>
                                   <span
-                                    className={`shrink-0 text-xs ${disponible <= 0 ? "text-green-500" : "text-muted-foreground"}`}
+                                    className={`shrink-0 whitespace-nowrap text-right text-xs ${disponible <= 0 ? "text-green-500" : "text-muted-foreground"}`}
                                   >
                                     {asignacion
                                       ? formatCurrency(asignacion.value)
@@ -2721,7 +2721,7 @@ export default function Creditos() {
                   )}
                   {/* Panel de abono/editar también disponible en pagados */}
                   {showPay === c.id && (
-                    <div className="bg-background rounded-xl p-3 border border-border mt-2 animate-in fade-in">
+                    <div className="min-w-0 overflow-hidden bg-background rounded-xl p-3 border border-border mt-2 animate-in fade-in">
                       <h4 className="text-xs font-semibold mb-2 text-foreground">
                         {editingAbonoId !== null
                           ? "✏️ Editar Pago"
@@ -2762,17 +2762,17 @@ export default function Creditos() {
                         return (
                           <label
                             key={l.id}
-                            className="flex items-center justify-between gap-2 text-xs cursor-pointer py-1 border-b border-border/30 last:border-0"
+                            className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 text-xs cursor-pointer py-1 border-b border-border/30 last:border-0"
                           >
-                            <span className="flex items-center gap-1.5">
+                            <span className="flex min-w-0 items-start gap-1.5">
                               <input
                                 type="checkbox"
                                 checked={lineasSeleccionadas.includes(l.id)}
                                 disabled={balancesPago(c).find((balance: any) => balance.lineId === l.id)?.remaining <= 0}
                                 onChange={() => alternarLineaSeleccionada(c, l.id)}
-                                className="w-3.5 h-3.5 accent-primary"
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-primary"
                               />
-                              <span className="min-w-0 truncate">
+                              <span className="min-w-0 flex-1 break-words">
                                 {l.cantidad} × {l.productoNombre}
                                 {asignacion
                                   ? renderDetalleAsignacion(c, l, asignacion.value)
@@ -2781,7 +2781,7 @@ export default function Creditos() {
                                     : null}
                               </span>
                             </span>
-                            <span className="shrink-0 text-muted-foreground">
+                            <span className="shrink-0 whitespace-nowrap text-right text-muted-foreground">
                               {asignacion ? formatCurrency(asignacion.value) : formatCurrency(tope)}
                             </span>
                           </label>
