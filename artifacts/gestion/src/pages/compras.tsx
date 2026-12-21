@@ -840,14 +840,17 @@ export default function Compras() {
   }));
 
   const llegadosFiltrados = buscarHistorial.trim()
-    ? llegados.filter(
-        (c: any) =>
-          c.productoNombre
-            ?.toLowerCase()
-            .includes(buscarHistorial.toLowerCase()) ||
-          c.productoCodigo
-            ?.toLowerCase()
-            .includes(buscarHistorial.toLowerCase()),
+    ? llegados.filter((compra: any) =>
+        [
+          compra.productoNombre,
+          compra.productoCodigo,
+          compra.productoMarca,
+          compra.proveedor,
+        ]
+          .filter(Boolean)
+          .some((valor) =>
+            String(valor).toLowerCase().includes(buscarHistorial.trim().toLowerCase()),
+          ),
       )
     : llegados;
   const compraEnEdicion = compras?.find(
@@ -1954,7 +1957,7 @@ export default function Compras() {
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <input
                     type="text"
-                    placeholder="Buscar producto en el historial..."
+                    placeholder="Buscar producto, marca o proveedor..."
                     value={buscarHistorial}
                     onChange={(e) => setBuscarHistorial(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 bg-background border border-border rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none"
