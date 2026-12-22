@@ -52,10 +52,23 @@ window.addEventListener("error", (event) => {
 });
 
 window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  if (
+    reason?.name === "AbortError" &&
+    /Failed to register a ServiceWorker/i.test(String(reason.message))
+  ) {
+    console.warn(
+      "Se canceló el registro del service worker; algunas funciones sin conexión podrían no estar disponibles.",
+      reason,
+    );
+    event.preventDefault();
+    return;
+  }
+
   document.body.innerHTML = `
     <div style="background:#1a0000;color:#ff6b6b;padding:24px;font-family:monospace;white-space:pre-wrap;min-height:100vh;">
       <h2 style="color:#ff9999;">Promesa rechazada sin capturar</h2>
-      <pre>${event.reason?.stack || event.reason || "(sin detalle)"}</pre>
+      <pre>${reason?.stack || reason || "(sin detalle)"}</pre>
     </div>
   `;
 });
