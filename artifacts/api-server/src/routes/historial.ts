@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { eventosSincronizacionTable, historialDiasTable, operacionesSincronizadasTable, ventasDiariasTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
+import { count, eq, inArray, sql } from "drizzle-orm";
 import { operacionYaProcesada } from "./lib/operacion-sincronizada";
+import { compararVentasPorOrden } from "../lib/orden-ventas-diarias";
 
 const router: IRouter = Router();
 
@@ -36,17 +37,7 @@ async function mapHistorial(dia: typeof historialDiasTable.$inferSelect) {
     .select()
     .from(ventasDiariasTable)
     .where(eq(ventasDiariasTable.fecha, dia.fecha));
-  ventas.sort((a, b) => {
-    if (a.orden != null || b.orden != null) {
-      if (a.orden == null) return 1;
-      if (b.orden == null) return -1;
-      if (a.orden !== b.orden) return a.orden - b.orden;
-    }
-    const aCreado = a.creadoEn ? new Date(a.creadoEn).getTime() : 0;
-    const bCreado = b.creadoEn ? new Date(b.creadoEn).getTime() : 0;
-    if (aCreado !== bCreado) return aCreado - bCreado;
-    return a.id - b.id;
-  });
+  ventas.sort(compararVentasPorOrden);
   return {
     id: dia.id,
     fecha: dia.fecha,
@@ -62,8 +53,51 @@ router.get("/", async (_req, res) => {
     .select()
     .from(historialDiasTable)
     .orderBy(historialDiasTable.fecha);
-  const result = await Promise.all(dias.map(mapHistorial));
-  res.json(result.reverse());
+  if (dias.length === 0) {
+    res.json([]);
+    return;
+  }
+
+  const resumenesVentas = await db
+    .select({
+      fecha: ventasDiariasTable.fecha,
+      cantidadRegistros: count(),
+      totalVentas: sql<number>`COALESCE(SUM(CASE WHEN ${ventasDiariasTable.tipoLinea} = 'venta' THEN ${ventasDiariasTable.precioVentaTotal}::numeric ELSE 0 END), 0)::double precision`,
+    })
+    .from(ventasDiariasTable)
+    .where(inArray(ventasDiariasTable.fecha, dias.map((dia) => dia.fecha)))
+    .groupBy(ventasDiariasTable.fecha);
+  const resumenPorFecha = new Map(
+    resumenesVentas.map((resumen) => [resumen.fecha, resumen]),
+  );
+
+  const result = [...dias].reverse().map((dia) => ({
+    id: dia.id,
+    fecha: dia.fecha,
+    notas: dia.notas,
+    guardadoEn: dia.guardadoEn,
+    cantidadRegistros: resumenPorFecha.get(dia.fecha)?.cantidadRegistros ?? 0,
+    totalVentas: resumenPorFecha.get(dia.fecha)?.totalVentas ?? 0,
+  }));
+  res.json(result);
+});
+
+router.get("/:id", async (req, res) => {
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Identificador inválido" });
+    return;
+  }
+
+  const [dia] = await db
+    .select()
+    .from(historialDiasTable)
+    .where(eq(historialDiasTable.id, id));
+  if (!dia) {
+    res.status(404).json({ error: "Día no encontrado" });
+    return;
+  }
+  res.json(await mapHistorial(dia));
 });
 
 // POST /historial — save a day (fecha must be unique)

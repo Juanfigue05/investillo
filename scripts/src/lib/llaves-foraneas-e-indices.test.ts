@@ -20,6 +20,12 @@ const migrationPath = join(
   "sql",
   "llaves-foraneas-e-indices.sql",
 );
+const ventasOrdenMigrationPath = join(
+  repoRoot,
+  "scripts",
+  "sql",
+  "ventas-orden-migration.sql",
+);
 const foreignKeys = [
   ["abonos_creditos_credito_id_fk", "abonos_creditos"],
   ["credito_lineas_credito_id_fk", "credito_lineas"],
@@ -119,6 +125,19 @@ async function removeOrder12Objects(client: Client): Promise<void> {
   for (const name of indexes) {
     await client.query(`DROP INDEX IF EXISTS "${name}"`);
   }
+  await client.query("ALTER TABLE ventas_diarias DROP COLUMN IF EXISTS orden");
+}
+
+async function salesOrderColumnExists(client: Client): Promise<boolean> {
+  const result = await client.query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'ventas_diarias'
+          AND column_name = 'orden'
+     ) AS exists`,
+  );
+  return result.rows[0]?.exists ?? false;
 }
 
 async function metadata(client: Client) {
@@ -214,11 +233,17 @@ test("la migración de integridad coincide con Drizzle y se puede repetir sin ca
     const migrated = await connect(connectionUrl(migrationDatabase));
     connections.push(migrated);
     await removeOrder12Objects(migrated);
+    assert.equal(await salesOrderColumnExists(migrated), false);
     await seedOrphans(migrated);
+    const ventasOrdenMigration = await readFile(ventasOrdenMigrationPath, "utf8");
+    await migrated.query(ventasOrdenMigration);
+    assert.equal(await salesOrderColumnExists(migrated), true);
     const migration = await readFile(migrationPath, "utf8");
     const started = performance.now();
     await migrated.query(migration);
     const elapsedMs = performance.now() - started;
+    assert.equal(await salesOrderColumnExists(direct), true);
+    assert.equal(await salesOrderColumnExists(migrated), true);
     const afterFirst = await dataSnapshot(migrated);
     assert.deepEqual(afterFirst.counts, {
       historial: 2,

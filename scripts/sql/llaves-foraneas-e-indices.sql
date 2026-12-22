@@ -1,5 +1,8 @@
 BEGIN;
 
+ALTER TABLE ventas_diarias
+  ADD COLUMN IF NOT EXISTS orden integer;
+
 CREATE TABLE IF NOT EXISTS _respaldo_huerfanos (
   origen text,
   id integer,

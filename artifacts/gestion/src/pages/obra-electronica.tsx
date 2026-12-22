@@ -41,6 +41,7 @@ export default function ObraElectronica() {
   const [mes, setMes] = useState(mesActual);
   const [registros, setRegistros] = useState<Registro[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState("");
   const [editando, setEditando] = useState<Registro | null>(null);
   const [borrador, setBorrador] = useState({ fecha: "", numeroFactura: "", vehiculo: "", valor: "" });
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
@@ -53,9 +54,17 @@ export default function ObraElectronica() {
 
   const cargar = async () => {
     setCargando(true);
+    setErrorCarga("");
     try {
-      const res = await fetch(`${API}/obra-electronica?mes=${mes}`);
-      setRegistros(res.ok ? await res.json() : []);
+      const datos = await leerRespuestaApi<Registro[]>(
+        fetch(`${API}/obra-electronica?mes=${mes}`),
+      );
+      if (!Array.isArray(datos)) {
+        throw new Error("La respuesta del servidor no tiene el formato esperado.");
+      }
+      setRegistros(datos);
+    } catch (error) {
+      setErrorCarga(error instanceof Error ? error.message : String(error));
     } finally {
       setCargando(false);
     }
@@ -225,7 +234,12 @@ export default function ObraElectronica() {
 
         <div className="print-zone obra-electronica-print-zone">
           <div className="print-date-header">OBRA ELECTRÓNICA — {etiquetaMes.toUpperCase()}</div>
-          {cargando ? <p className="py-10 text-center text-muted-foreground no-print">Cargando...</p> : grupos.length === 0 ? <p className="py-10 text-center text-muted-foreground">No hay obras electrónicas en este mes.</p> : (
+          {cargando ? <p className="py-10 text-center text-muted-foreground no-print">Cargando...</p> : errorCarga ? (
+            <div role="alert" className="py-10 text-center text-destructive">
+              <p>No se pudo cargar la obra electrónica: {errorCarga}</p>
+              <button type="button" onClick={() => void cargar()} className="mt-3 rounded-lg border border-destructive/40 px-4 py-2 text-sm">Reintentar</button>
+            </div>
+          ) : grupos.length === 0 ? <p className="py-10 text-center text-muted-foreground">No hay obras electrónicas en este mes.</p> : (
             <div className="obra-electronica-grid">
               {grupos.map(([nombre, items]) => {
                 const totalEmpleado = items.reduce((suma, registro) => suma + Number(registro.valor || 0), 0);

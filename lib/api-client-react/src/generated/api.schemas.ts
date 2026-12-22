@@ -433,6 +433,15 @@ export interface NotasInput {
   contenido: string;
 }
 
+export interface HistorialDiaResumen {
+  id: number;
+  fecha: string;
+  notas?: string | null;
+  guardadoEn: string;
+  cantidadRegistros: number;
+  totalVentas: number;
+}
+
 export interface HistorialDia {
   id: number;
   fecha: string;

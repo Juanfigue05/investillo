@@ -51,6 +51,8 @@ export default function DescuentosInventario() {
   const [motivoOtro, setMotivoOtro] = useState("");
   const [observacion, setObservacion] = useState("");
   const [mensaje, setMensaje] = useState("");
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [editando, setEditando] = useState<Registro | null>(null);
   const [detalle, setDetalle] = useState<Registro | null>(null);
@@ -61,12 +63,23 @@ export default function DescuentosInventario() {
   const [operacionEnCurso, setOperacionEnCurso] = useState(false);
 
   const cargar = async () => {
-    const [productosRespuesta, historialRespuesta] = await Promise.all([
-      fetch(`${API}/inventario`).then((respuesta) => respuesta.json()),
-      fetch(`${API}/descuentos-inventario`).then((respuesta) => respuesta.json()),
-    ]);
-    setProductos(productosRespuesta);
-    setRegistros(historialRespuesta);
+    setCargando(true);
+    setErrorCarga("");
+    try {
+      const [productosRespuesta, historialRespuesta] = await Promise.all([
+        leerRespuestaApi<Producto[]>(fetch(`${API}/inventario`)),
+        leerRespuestaApi<Registro[]>(fetch(`${API}/descuentos-inventario`)),
+      ]);
+      if (!Array.isArray(productosRespuesta) || !Array.isArray(historialRespuesta)) {
+        throw new Error("La respuesta del servidor no tiene el formato esperado.");
+      }
+      setProductos(productosRespuesta);
+      setRegistros(historialRespuesta);
+    } catch (error) {
+      setErrorCarga(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCargando(false);
+    }
   };
 
   useEffect(() => { void cargar(); }, []);
@@ -189,6 +202,14 @@ export default function DescuentosInventario() {
           <h1 className="text-2xl font-display font-bold">Descuentos de inventario</h1>
           <p className="text-sm text-muted-foreground mt-1">Se descuenta primero de Local y luego de Bodega. Admite cualquier cantidad positiva con hasta 3 decimales.</p>
         </div>
+        {errorCarga && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            <span>No se pudieron cargar el inventario y el historial de descuentos: {errorCarga}</span>
+            <button type="button" onClick={() => void cargar()} disabled={cargando} className="rounded-lg border border-destructive/40 px-3 py-1.5 font-medium disabled:opacity-50">
+              {cargando ? "Reintentando..." : "Reintentar"}
+            </button>
+          </div>
+        )}
 
         <section className="bg-card border border-border rounded-xl p-4 sm:p-5 space-y-4">
           <div className="grid sm:grid-cols-2 gap-3">
@@ -244,7 +265,7 @@ export default function DescuentosInventario() {
               <input value={busquedaHistorial} onChange={(event) => setBusquedaHistorial(event.target.value)} placeholder="Buscar producto u observación..." className="w-full pl-9 bg-background border border-border rounded-lg px-3 py-2 text-sm" />
             </div>
           </div>
-          {grupos.length === 0 && <p className="text-sm text-muted-foreground bg-card border border-border rounded-xl p-5">No hay descuentos que coincidan con la búsqueda.</p>}
+          {!cargando && !errorCarga && grupos.length === 0 && <p className="text-sm text-muted-foreground bg-card border border-border rounded-xl p-5">No hay descuentos que coincidan con la búsqueda.</p>}
           {grupos.map((grupo) => (
             <section key={grupo.motivo} className="space-y-3">
               <h3 className="font-semibold text-lg">{grupo.motivo}</h3>

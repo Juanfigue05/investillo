@@ -171,8 +171,11 @@ export default function HistorialCierres() {
           </div>
         )}
         {error && (
-          <div className="bg-destructive/10 border border-destructive/30 rounded-2xl p-4 flex items-center gap-2 text-destructive text-sm">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" /> {error}
+          <div role="alert" className="bg-destructive/10 border border-destructive/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-destructive text-sm">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 flex-shrink-0" /> {error}</span>
+            <button type="button" onClick={() => void load()} className="rounded-lg border border-destructive/40 px-3 py-1.5 font-medium">
+              Reintentar
+            </button>
           </div>
         )}
         {!loading && !error && cierres.length === 0 && (

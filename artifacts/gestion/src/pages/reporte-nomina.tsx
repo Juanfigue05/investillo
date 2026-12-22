@@ -42,6 +42,7 @@ export default function ReporteNomina() {
   const [mes, setMes] = useState(`${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`);
   const [data, setData] = useState<any>(null);
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState("");
   const [mostrarEjemplo, setMostrarEjemplo] = useState(false);
   const [editando, setEditando] = useState<string | null>(null);
   const [borrador, setBorrador] = useState<Record<string, string>>({});
@@ -53,12 +54,22 @@ export default function ReporteNomina() {
   const [tensionadasPageBreak, setTensionadasPageBreak] = useState(false);
   const printMeasureRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const recargar = async () => {
     setCargando(true);
-    fetch(`${API}/reportes/nomina?mes=${mes}`).then((r) => r.json()).then(setData).finally(() => setCargando(false));
-  }, [mes]);
+    setErrorCarga("");
+    try {
+      const resultado = await leerRespuestaApi(
+        fetch(`${API}/reportes/nomina?mes=${mes}`),
+      );
+      setData(resultado);
+    } catch (error) {
+      setErrorCarga(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCargando(false);
+    }
+  };
 
-  const recargar = () => fetch(`${API}/reportes/nomina?mes=${mes}`).then((r) => r.json()).then(setData);
+  useEffect(() => { void recargar(); }, [mes]);
   const vista = mostrarEjemplo ? datosDeEjemplo(mes) : data;
 
   useEffect(() => {
@@ -402,6 +413,11 @@ export default function ReporteNomina() {
 
         {cargando ? (
           <p className="text-center py-10 text-muted-foreground">Cargando...</p>
+        ) : errorCarga && !mostrarEjemplo ? (
+          <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-5 text-center text-sm text-destructive">
+            <p>No se pudo cargar el reporte de nómina: {errorCarga}</p>
+            <button type="button" onClick={() => void recargar()} className="mt-3 rounded-lg border border-destructive/40 px-4 py-2">Reintentar</button>
+          </div>
         ) : (
           <div className={`flex flex-wrap gap-4 items-start justify-center print:gap-2 nomina-report-print${printOrientation === "landscape" ? " nomina-report-print--landscape" : ""}`}>
             <div className={`border-2 border-cyan-500 rounded-lg overflow-hidden text-xs nomina-tensionadas${tensionadasPageBreak ? " nomina-tensionadas--page-break" : ""} ${imprimirTensionadas ? "" : "print-omit"}`} style={{ minWidth: 180 }}>

@@ -1222,6 +1222,31 @@ export const GetHistorialResponseItem = zod.object({
   fecha: zod.coerce.date(),
   notas: zod.string().nullish(),
   guardadoEn: zod.coerce.date(),
+  cantidadRegistros: zod.number(),
+  totalVentas: zod.number(),
+});
+export const GetHistorialResponse = zod.array(GetHistorialResponseItem);
+
+/**
+ * @summary Guardar el día actual en el historial
+ */
+export const GuardarDiaHistorialBody = zod.object({
+  fecha: zod.coerce.date(),
+  notas: zod.string().nullish(),
+});
+
+/**
+ * @summary Consultar las ventas de un día del historial
+ */
+export const GetHistorialDiaParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetHistorialDiaResponse = zod.object({
+  id: zod.number(),
+  fecha: zod.coerce.date(),
+  notas: zod.string().nullish(),
+  guardadoEn: zod.coerce.date(),
   ventas: zod.array(
     zod.object({
       id: zod.number(),
@@ -1256,15 +1281,6 @@ export const GetHistorialResponseItem = zod.object({
       creadoEn: zod.coerce.date().optional(),
     }),
   ),
-});
-export const GetHistorialResponse = zod.array(GetHistorialResponseItem);
-
-/**
- * @summary Guardar el día actual en el historial
- */
-export const GuardarDiaHistorialBody = zod.object({
-  fecha: zod.coerce.date(),
-  notas: zod.string().nullish(),
 });
 
 /**

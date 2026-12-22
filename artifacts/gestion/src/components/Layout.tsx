@@ -44,6 +44,7 @@ const KEYS = { read: "alertas_read", dismissed: "alertas_dismissed", pinned: "al
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
+  const [apiQueryFailed, setApiQueryFailed] = useState(false);
   const [calcCierreOpen, setCalcCierreOpen] = useState(false);
   const [rutaLista, setRutaLista] = useState<string | null>(null);
   const alertasHabilitadas = rutaLista === location;
@@ -55,6 +56,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
     },
   });
   const [trabajadores, setTrabajadores] = useState<any[]>([]);
+
+  useEffect(() => {
+    const revisarErrores = () => {
+      const hayError = queryClient.getQueryCache().getAll().some((query) =>
+        query.isActive() &&
+        query.state.status === "error" &&
+        query.queryKey.some((parte) =>
+          typeof parte === "string" && parte.startsWith("/api/"),
+        ),
+      );
+      setApiQueryFailed(hayError);
+    };
+
+    revisarErrores();
+    return queryClient.getQueryCache().subscribe(revisarErrores);
+  }, []);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -612,6 +629,25 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Main Content */}
         <main className="w-full min-w-0 p-4 lg:p-8 flex-1 overflow-x-hidden">
+          {apiQueryFailed && (
+            <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+              <span>No se pudieron cargar algunos datos del servidor. Las listas vacías pueden ser temporales.</span>
+              <button
+                type="button"
+                onClick={() => void queryClient.refetchQueries({
+                  type: "active",
+                  predicate: (query) =>
+                    query.state.status === "error" &&
+                    query.queryKey.some((parte) =>
+                      typeof parte === "string" && parte.startsWith("/api/"),
+                    ),
+                })}
+                className="rounded-lg border border-destructive/40 px-3 py-1.5 font-medium hover:bg-destructive/10"
+              >
+                Reintentar solicitudes
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

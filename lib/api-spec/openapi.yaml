@@ -793,7 +793,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/HistorialDia"
+                  $ref: "#/components/schemas/HistorialDiaResumen"
     post:
       operationId: guardarDiaHistorial
       tags: [historial]
@@ -813,6 +813,29 @@ paths:
                 $ref: "#/components/schemas/HistorialDia"
 
   /historial/{id}:
+    get:
+      operationId: getHistorialDia
+      tags: [historial]
+      summary: Consultar las ventas de un día del historial
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Día del historial con sus ventas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistorialDia"
+        "404":
+          description: Día no encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     put:
       operationId: actualizarHistorial
       tags: [historial]
@@ -1985,6 +2008,31 @@ components:
           type: string
       required:
         - contenido
+
+    HistorialDiaResumen:
+      type: object
+      properties:
+        id:
+          type: integer
+        fecha:
+          type: string
+          format: date
+        notas:
+          type: string
+          nullable: true
+        guardadoEn:
+          type: string
+          format: date-time
+        cantidadRegistros:
+          type: integer
+        totalVentas:
+          type: number
+      required:
+        - id
+        - fecha
+        - guardadoEn
+        - cantidadRegistros
+        - totalVentas
 
     HistorialDia:
       type: object

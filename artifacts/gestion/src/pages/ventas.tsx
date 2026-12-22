@@ -79,7 +79,13 @@ const API = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/\/$/,
 export default function VentasDiarias() {
   const newRowRef = useRef<HTMLTableRowElement>(null);
   const [fecha, setFecha] = useState(fechaHoyColombia());
-  const { data: ventas, isLoading } = useGetVentas({ fecha });
+  const {
+    data: ventas,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useGetVentas({ fecha });
   const { data: productos } = useGetInventario();
   const { data: trabajadores } = useGetTrabajadores();
   const { data: historial } = useGetHistorial();
@@ -744,25 +750,52 @@ export default function VentasDiarias() {
               <tbody className="divide-y divide-border/50">
                 {isLoading ? (
                   <tr><td colSpan={11} className="px-4 py-8 text-center text-muted-foreground">Cargando ventas...</td></tr>
+                ) : isError && (!ventas || ventasOrdenadas.length === 0) ? (
+                  <tr>
+                    <td colSpan={11} className="px-4 py-8 text-center">
+                      <div role="alert" className="flex flex-col items-center gap-2">
+                        <p className="font-medium text-destructive">No se pudieron cargar las ventas de esta fecha.</p>
+                        <p className="text-sm text-muted-foreground">
+                          {error instanceof Error ? error.message : "El servidor no está disponible. Inténtalo nuevamente."}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void refetch()}
+                          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
+                        >
+                          Reintentar
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
                 ) : ventasOrdenadas.length === 0 ? (
                   <tr><td colSpan={11} className="px-4 py-6 text-center text-muted-foreground text-sm">Sin registros para esta fecha.</td></tr>
                 ) : (
-                  ventasOrdenadas.map((venta: any) => (
-                    <FilaVentaSortable
-                      key={venta.id}
-                      venta={venta}
-                      isEditing={editingId === venta.id}
-                      editValues={editValues}
-                      setEditValues={setEditValues}
-                      onSaveEdit={handleSaveEdit}
-                      onCancelEdit={() => setEditingId(null)}
-                      onOpenEdit={openEdit}
-                      onDelete={handleDelete}
-                      guardando={actualizarMutation.isPending}
-                      opcionesProducto={opcionesProducto}
-                      trabajadores={trabajadores || []}
-                    />
-                  ))
+                  <>
+                    {isError && (
+                      <tr>
+                        <td colSpan={11} className="px-4 py-2 text-center text-sm text-amber-500">
+                          No se pudo actualizar el servidor; se muestran los últimos datos cargados.
+                        </td>
+                      </tr>
+                    )}
+                    {ventasOrdenadas.map((venta: any) => (
+                      <FilaVentaSortable
+                        key={venta.id}
+                        venta={venta}
+                        isEditing={editingId === venta.id}
+                        editValues={editValues}
+                        setEditValues={setEditValues}
+                        onSaveEdit={handleSaveEdit}
+                        onCancelEdit={() => setEditingId(null)}
+                        onOpenEdit={openEdit}
+                        onDelete={handleDelete}
+                        guardando={actualizarMutation.isPending}
+                        opcionesProducto={opcionesProducto}
+                        trabajadores={trabajadores || []}
+                      />
+                    ))}
+                  </>
                 )}
                 <tr ref={newRowRef} className={`no-print bg-background/40 scroll-mt-24 ${modoActual === "manoobra" || modoActual === "soldadura" ? "row-manoobra" : modoActual === "abono" ? "row-credito" : ""}`}>
                   <td className="p-2 no-print">

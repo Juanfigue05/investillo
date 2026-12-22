@@ -1,11 +1,14 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Layout } from "@/components/Layout";
 import {
   useGetHistorial,
+  useGetHistorialDia,
   useActualizarHistorial,
   useEliminarHistorial,
   useActualizarVenta,
   useEliminarVenta,
+  type HistorialDia,
+  type HistorialDiaResumen,
 } from "@workspace/api-client-react";
 import { formatCurrency, formatCurrencyDecimal, parseNumberCO } from "@/lib/utils";
 import { ChevronDown, ChevronUp, Pencil, Trash2, Check, X, BookOpen } from "lucide-react";
@@ -22,9 +25,9 @@ interface EditVentaValues {
 }
 
 const NOMBRES_MES = ["", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const DIAS_POR_CARGA = 60;
 
-type VentaAgrupada = { tipoLinea: string; precioVentaTotal: number; [key: string]: any };
-type DiaAgrupado = { fecha: string; ventas: VentaAgrupada[]; [key: string]: any };
+type DiaAgrupado = HistorialDiaResumen;
 
 function agruparPorAnioMes(dias: DiaAgrupado[]): { anio: string; meses: [string, DiaAgrupado[]][] }[] {
   const porAnio = new Map<string, Map<string, DiaAgrupado[]>>();
@@ -42,7 +45,7 @@ function agruparPorAnioMes(dias: DiaAgrupado[]): { anio: string; meses: [string,
 }
 
 export default function Historial() {
-  const { data: historial, isLoading } = useGetHistorial();
+  const { data: historial, isLoading, isError, refetch } = useGetHistorial();
   const queryClient = useQueryClient();
 
   const actualizarHistorialMutation = useActualizarHistorial();
@@ -51,16 +54,40 @@ export default function Historial() {
   const eliminarVentaMutation = useEliminarVenta();
 
   const [expandedDia, setExpandedDia] = useState<number | null>(null);
+  const detalleDiaQuery = useGetHistorialDia(expandedDia ?? 0, {
+    query: { queryKey: ["/api/historial", expandedDia ?? 0] },
+  });
   const [filtroAnio, setFiltroAnio] = useState("");
   const [filtroMes, setFiltroMes] = useState("");
   const [filtroDia, setFiltroDia] = useState("");
+  const [diasVisibles, setDiasVisibles] = useState(DIAS_POR_CARGA);
   const [deleteTarget, setDeleteTarget] = useState<{ type: "dia" | "venta"; id: number; description: string } | null>(null);
   const aniosDisponibles = useMemo(() => [...new Set((historial || []).map((dia) => dia.fecha.slice(0, 4)))].sort((a, b) => b.localeCompare(a)), [historial]);
   const historialFiltrado = useMemo(() => (historial || []).filter((dia) => {
     const [anio, mes] = dia.fecha.split("-");
     return (!filtroAnio || anio === filtroAnio) && (!filtroMes || mes === filtroMes) && (!filtroDia || dia.fecha === filtroDia);
   }), [historial, filtroAnio, filtroMes, filtroDia]);
-  const grupos = useMemo(() => agruparPorAnioMes(historialFiltrado as any[]), [historialFiltrado]);
+  const totalesPorPeriodo = useMemo(() => {
+    const anios = new Map<string, number>();
+    const meses = new Map<string, number>();
+    for (const dia of historialFiltrado) {
+      const [anio, mes] = dia.fecha.split("-");
+      anios.set(anio, (anios.get(anio) ?? 0) + dia.totalVentas);
+      const periodoMes = `${anio}-${mes}`;
+      meses.set(periodoMes, (meses.get(periodoMes) ?? 0) + dia.totalVentas);
+    }
+    return { anios, meses };
+  }, [historialFiltrado]);
+  const diasVisiblesFiltrados = historialFiltrado.slice(0, diasVisibles);
+  const grupos = useMemo(
+    () => agruparPorAnioMes(diasVisiblesFiltrados),
+    [diasVisiblesFiltrados],
+  );
+
+  useEffect(() => {
+    setDiasVisibles(DIAS_POR_CARGA);
+    setExpandedDia(null);
+  }, [filtroAnio, filtroMes, filtroDia]);
 
   // Notas editing
   const [editingNotasDia, setEditingNotasDia] = useState<number | null>(null);
@@ -94,7 +121,7 @@ export default function Historial() {
     setDeleteTarget({ type: "dia", id, description: `Se quitará el día ${new Date(fecha + "T12:00:00").toLocaleDateString("es-CO")} del historial.\n\nLas ventas de ese día no se eliminarán.` });
   };
 
-  const openEditVenta = (venta: NonNullable<NonNullable<typeof historial>[number]["ventas"]>[number]) => {
+  const openEditVenta = (venta: HistorialDia["ventas"][number]) => {
     setEditingVentaId(venta.id);
     setEditVentaValues({
       referencia: venta.referencia,
@@ -106,7 +133,7 @@ export default function Historial() {
     });
   };
 
-  const handleSaveVenta = (venta: NonNullable<NonNullable<typeof historial>[number]["ventas"]>[number]) => {
+  const handleSaveVenta = (venta: HistorialDia["ventas"][number]) => {
     const cant = parseFloat(editVentaValues.cantidad) || 0;
     const pvU = parseNumberCO(editVentaValues.precioVentaUnidad);
     const pcU = parseNumberCO(editVentaValues.precioCompraUnidad);
@@ -153,7 +180,7 @@ export default function Historial() {
               Historial de Ventas
             </h1>
             <p className="text-muted-foreground mt-1">
-              Días guardados desde Ventas Diarias. La fecha es inmutable; las ventas son editables.
+              Días guardados desde Ventas Diarias. Abre un día para cargar sus ventas; se muestran por partes.
             </p>
             <div className="flex flex-wrap items-end gap-3 mt-4 p-3 bg-card border border-border rounded-xl">
               <label className="text-xs text-muted-foreground">Año<select value={filtroAnio} onChange={(e) => setFiltroAnio(e.target.value)} className="block mt-1 bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground"><option value="">Todos</option>{aniosDisponibles.map((anio) => <option key={anio} value={anio}>{anio}</option>)}</select></label>
@@ -167,6 +194,18 @@ export default function Historial() {
         {/* Content */}
         {isLoading ? (
           <div className="py-16 text-center text-muted-foreground">Cargando historial...</div>
+        ) : isError && (!historial || historial.length === 0) ? (
+          <div role="alert" className="py-16 text-center bg-card rounded-2xl border border-destructive/30">
+            <p className="text-destructive font-medium">No se pudo cargar el historial.</p>
+            <p className="text-sm text-muted-foreground mt-1">Verifica tu conexión e inténtalo de nuevo.</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="mt-4 px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              Reintentar
+            </button>
+          </div>
         ) : !historial || historial.length === 0 ? (
           <div className="py-16 text-center bg-card rounded-2xl border border-border">
             <BookOpen className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-40" />
@@ -176,7 +215,7 @@ export default function Historial() {
         ) : (
           <div className={`space-y-6 ${historialFiltrado.length === 0 ? "hidden" : ""}`}>
             {grupos.map((grupo) => {
-              const totalAnio = grupo.meses.flatMap(([, items]) => items).reduce((suma, dia) => suma + dia.ventas.filter((v) => v.tipoLinea === "venta").reduce((s, v) => s + v.precioVentaTotal, 0), 0);
+              const totalAnio = totalesPorPeriodo.anios.get(grupo.anio) ?? 0;
               return (
                 <section key={grupo.anio} className="space-y-3">
                   <div className="flex items-center justify-between border-b border-border pb-2">
@@ -184,7 +223,8 @@ export default function Historial() {
                     <span className="text-sm font-semibold text-primary">Total año: {formatCurrency(totalAnio)}</span>
                   </div>
                   {grupo.meses.map(([mes, dias]) => {
-                    const totalMes = dias.reduce((suma, dia) => suma + dia.ventas.filter((v) => v.tipoLinea === "venta").reduce((s, v) => s + v.precioVentaTotal, 0), 0);
+                    const totalMes =
+                      totalesPorPeriodo.meses.get(`${grupo.anio}-${mes}`) ?? 0;
                     return (
                       <div key={`${grupo.anio}-${mes}`} className="space-y-3">
                         <div className="flex items-center justify-between px-1">
@@ -195,8 +235,12 @@ export default function Historial() {
               const fechaLabel = new Date(dia.fecha + "T12:00:00").toLocaleDateString("es-CO", {
                 weekday: "long", year: "numeric", month: "long", day: "numeric",
               });
-              const totalVentas = dia.ventas.filter((v) => v.tipoLinea === "venta").reduce((s, v) => s + v.precioVentaTotal, 0);
               const isOpen = expandedDia === dia.id;
+              const detalleDia =
+                detalleDiaQuery.data?.id === dia.id
+                  ? detalleDiaQuery.data
+                  : null;
+              const ventasDelDia = detalleDia?.ventas ?? [];
 
               return (
                 <div key={dia.id} className="bg-card border border-border rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all">
@@ -208,8 +252,8 @@ export default function Historial() {
                     <div className="flex-1">
                       <h3 className="font-bold text-foreground capitalize">{fechaLabel}</h3>
                       <div className="flex flex-wrap gap-4 mt-1 text-sm text-muted-foreground">
-                        <span>{dia.ventas.length} registro{dia.ventas.length !== 1 ? "s" : ""}</span>
-                        {totalVentas > 0 && <span className="text-primary font-medium">Ventas: {formatCurrency(totalVentas)}</span>}
+                        <span>{dia.cantidadRegistros} registro{dia.cantidadRegistros !== 1 ? "s" : ""}</span>
+                        {dia.totalVentas > 0 && <span className="text-primary font-medium">Ventas: {formatCurrency(dia.totalVentas)}</span>}
                         <span className="text-muted-foreground text-xs">
                           Guardado el {new Date(dia.guardadoEn).toLocaleDateString("es-CO")}
                         </span>
@@ -270,12 +314,29 @@ export default function Historial() {
                   {/* Expanded: ventas table */}
                   {isOpen && (
                     <div className="border-t border-border">
-                      {dia.notas && editingNotasDia !== dia.id && (
-                        <div className="px-5 py-3 bg-muted/20 border-b border-border">
-                          <p className="text-sm text-muted-foreground italic">{dia.notas}</p>
+                      {detalleDiaQuery.isLoading ? (
+                        <div className="px-5 py-8 text-center text-sm text-muted-foreground">
+                          Cargando ventas del día...
                         </div>
-                      )}
-                      <div className="overflow-x-auto">
+                      ) : detalleDiaQuery.isError ? (
+                        <div role="alert" className="px-5 py-8 text-center">
+                          <p className="text-sm text-destructive">No se pudieron cargar las ventas de este día.</p>
+                          <button
+                            type="button"
+                            onClick={() => void detalleDiaQuery.refetch()}
+                            className="mt-3 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm"
+                          >
+                            Reintentar
+                          </button>
+                        </div>
+                      ) : detalleDia ? (
+                        <>
+                          {dia.notas && editingNotasDia !== dia.id && (
+                            <div className="px-5 py-3 bg-muted/20 border-b border-border">
+                              <p className="text-sm text-muted-foreground italic">{dia.notas}</p>
+                            </div>
+                          )}
+                          <div className="overflow-x-auto">
                         <table className="mobile-card-table w-full text-sm">
                           <thead>
                             <tr className="bg-muted/50 text-muted-foreground border-b border-border">
@@ -290,10 +351,10 @@ export default function Historial() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/50">
-                            {dia.ventas.length === 0 ? (
+                            {ventasDelDia.length === 0 ? (
                               <tr><td colSpan={8} className="px-4 py-6 text-center text-muted-foreground text-sm">Sin ventas registradas para este día.</td></tr>
                             ) : (
-                              dia.ventas.map((venta) => {
+                              ventasDelDia.map((venta) => {
                                 const rowCls = venta.tipoLinea === "manoobra" ? "row-manoobra" : venta.tipoLinea === "credito" ? "row-credito" : "row-venta";
                                 const isEditingV = editingVentaId === venta.id;
 
@@ -339,22 +400,38 @@ export default function Historial() {
                               })
                             )}
                           </tbody>
-                          {dia.ventas.length > 0 && (
+                          {ventasDelDia.length > 0 && (
                             <tfoot className="border-t border-border bg-muted/30">
                               <tr>
                                 <td colSpan={6} className="px-4 py-2 text-right text-xs font-medium text-muted-foreground uppercase tracking-wider">Total ventas del día</td>
-                                <td className="px-4 py-2 font-bold text-primary">{formatCurrency(totalVentas)}</td>
+                                <td className="px-4 py-2 font-bold text-primary">{formatCurrency(dia.totalVentas)}</td>
                                 <td></td>
                               </tr>
                             </tfoot>
                           )}
                         </table>
                       </div>
+                        </>
+                      ) : null}
                     </div>
                   )}
                 </div>
               );
                         })}
+                        {historialFiltrado.length > diasVisibles && (
+                          <div className="flex flex-col items-center gap-2 py-4">
+                            <p className="text-sm text-muted-foreground">
+                              Mostrando {diasVisibles} de {historialFiltrado.length} días
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDiasVisibles((actuales) => actuales + DIAS_POR_CARGA)}
+                              className="px-4 py-2 rounded-lg bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                            >
+                              Cargar 60 días más
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })}

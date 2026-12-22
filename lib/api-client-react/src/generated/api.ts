@@ -39,6 +39,7 @@ import type {
   HealthStatus,
   HistorialDia,
   HistorialDiaInput,
+  HistorialDiaResumen,
   HistorialDiaUpdate,
   HistorialPrecio,
   ManoObra,
@@ -3058,8 +3059,8 @@ export const getGetHistorialUrl = () => {
 
 export const getHistorial = async (
   options?: RequestInit,
-): Promise<HistorialDia[]> => {
-  return customFetch<HistorialDia[]>(getGetHistorialUrl(), {
+): Promise<HistorialDiaResumen[]> => {
+  return customFetch<HistorialDiaResumen[]>(getGetHistorialUrl(), {
     ...options,
     method: "GET",
   });
@@ -3209,6 +3210,93 @@ export const useGuardarDiaHistorial = <
 > => {
   return useMutation(getGuardarDiaHistorialMutationOptions(options));
 };
+
+/**
+ * @summary Consultar las ventas de un día del historial
+ */
+export const getGetHistorialDiaUrl = (id: number) => {
+  return `/api/historial/${id}`;
+};
+
+export const getHistorialDia = async (
+  id: number,
+  options?: RequestInit,
+): Promise<HistorialDia> => {
+  return customFetch<HistorialDia>(getGetHistorialDiaUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetHistorialDiaQueryKey = (id: number) => {
+  return [`/api/historial/${id}`] as const;
+};
+
+export const getGetHistorialDiaQueryOptions = <
+  TData = Awaited<ReturnType<typeof getHistorialDia>>,
+  TError = ErrorType<ErrorResponse>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getHistorialDia>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetHistorialDiaQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getHistorialDia>>> = ({
+    signal,
+  }) => getHistorialDia(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getHistorialDia>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetHistorialDiaQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getHistorialDia>>
+>;
+export type GetHistorialDiaQueryError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Consultar las ventas de un día del historial
+ */
+
+export function useGetHistorialDia<
+  TData = Awaited<ReturnType<typeof getHistorialDia>>,
+  TError = ErrorType<ErrorResponse>,
+>(
+  id: number,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getHistorialDia>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetHistorialDiaQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Editar notas de un día del historial (la fecha no cambia)

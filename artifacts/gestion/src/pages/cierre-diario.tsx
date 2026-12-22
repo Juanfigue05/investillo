@@ -404,6 +404,7 @@ export default function CierreDiario() {
   const [calcCierreOpen, setCalcCierreOpen] = useState(false);
   const [gruposPanelOpen, setGruposPanelOpen] = useState(false);
   const [gruposDefault, setGruposDefault] = useState<GrupoDefault[]>([]);
+  const [errorGruposDefault, setErrorGruposDefault] = useState("");
   const [gruposDia, setGruposDia] = useState<GrupoTrabajoDia[]>([]);
 
   const fechaHoy = fechaHoyColombia();
@@ -421,6 +422,8 @@ export default function CierreDiario() {
   const [editado, setEditado] = useState(false);
   const [salidaPendiente, setSalidaPendiente] = useState<(() => void) | null>(null);
   const [cierreInicialCargado, setCierreInicialCargado] = useState(false);
+  const [errorCargaInicial, setErrorCargaInicial] = useState("");
+  const [reintentosCargaInicial, setReintentosCargaInicial] = useState(0);
   const [ventasOperativas, setVentasOperativas] = useState<VentaOperativaDia[]>([]);
   const [egresosCompras, setEgresosCompras] = useState<number | null>(null);
   const [cantidadComprasDia, setCantidadComprasDia] = useState(0);
@@ -460,8 +463,18 @@ export default function CierreDiario() {
   }, [editFecha, editado]);
 
   const cargarGruposDefault = async () => {
-    const res = await fetch(`${API}/grupos-trabajo`);
-    setGruposDefault(await res.json());
+    setErrorGruposDefault("");
+    try {
+      const datos = await leerRespuestaApi<GrupoDefault[]>(
+        fetch(`${API}/grupos-trabajo`),
+      );
+      if (!Array.isArray(datos)) {
+        throw new Error("La respuesta de grupos de trabajo no tiene el formato esperado.");
+      }
+      setGruposDefault(datos);
+    } catch (error) {
+      setErrorGruposDefault(error instanceof Error ? error.message : String(error));
+    }
   };
   const quitarGrupoDefault = (id: number) => {
     setGruposDefault((prev) => prev.filter((grupo) => grupo.id !== id));
@@ -485,6 +498,8 @@ export default function CierreDiario() {
 
   useEffect(() => {
     if (editFecha === fechaCierre) return;
+    setCierreInicialCargado(false);
+    setErrorCargaInicial("");
     const raw = sessionStorage.getItem("editarCierre");
     const cargarDatos = (fecha: string, datos: TrabajadorSnapshot[] | { trabajadores: TrabajadorSnapshot[]; gruposTrabajo?: GrupoTrabajoDia[] }) => {
       setEditFecha(fecha);
@@ -507,25 +522,28 @@ export default function CierreDiario() {
       return;
     }
 
-    fetch(`${API}/cierre-diario/borrador?fecha=${fechaCierre}`)
-      .then((res) => res.ok ? res.json() : null)
+    leerRespuestaApi<{ datos?: { trabajadores?: TrabajadorSnapshot[]; gruposTrabajo?: GrupoTrabajoDia[] } } | null>(
+      fetch(`${API}/cierre-diario/borrador?fecha=${fechaCierre}`),
+    )
       .then((borrador) => {
         if (borrador?.datos) {
-          const datos = borrador.datos as { trabajadores: TrabajadorSnapshot[]; gruposTrabajo?: GrupoTrabajoDia[] };
-          setItems((datos.trabajadores || []).map(snapshotToItem));
-          setGruposDia((datos.gruposTrabajo || []).map((grupo) => ({ ...grupo, moEntradas: normalizarMO(grupo.moEntradas) })));
+          setItems((borrador.datos.trabajadores || []).map(snapshotToItem));
+          setGruposDia((borrador.datos.gruposTrabajo || []).map((grupo) => ({ ...grupo, moEntradas: normalizarMO(grupo.moEntradas) })));
           setCierreInicialCargado(true);
           return;
         }
-        return fetch(`${API}/cierre-diario/por-fecha?fecha=${fechaCierre}`)
-          .then((res) => res.ok ? res.json() : null)
-          .then((cierre) => {
-            if (cierre?.datos) cargarDatos(cierre.fecha, cierre.datos);
-            setCierreInicialCargado(true);
-          });
+        return leerRespuestaApi<{ fecha: string; datos: TrabajadorSnapshot[] | { trabajadores: TrabajadorSnapshot[]; gruposTrabajo?: GrupoTrabajoDia[] } } | null>(
+          fetch(`${API}/cierre-diario/por-fecha?fecha=${fechaCierre}`),
+        ).then((cierre) => {
+          if (cierre?.datos) cargarDatos(cierre.fecha, cierre.datos);
+          setCierreInicialCargado(true);
+        });
       })
-      .catch(() => setCierreInicialCargado(true));
-  }, [editFecha, fechaCierre]);
+      .catch((error) => {
+        setErrorCargaInicial(error instanceof Error ? error.message : String(error));
+        setCierreInicialCargado(true);
+      });
+  }, [editFecha, fechaCierre, reintentosCargaInicial]);
 
   useEffect(() => {
     if (!cierreInicialCargado || editFecha || items.length === 0) return;
@@ -797,6 +815,23 @@ export default function CierreDiario() {
             </button>
           </div>
         </div>
+
+        {errorCargaInicial && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            <span>No se pudo verificar el borrador o cierre guardado: {errorCargaInicial}</span>
+            <button type="button" onClick={() => setReintentosCargaInicial((cantidad) => cantidad + 1)} className="rounded-lg border border-destructive/40 px-3 py-1.5 font-medium">
+              Reintentar
+            </button>
+          </div>
+        )}
+        {errorGruposDefault && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            <span>No se pudieron cargar los grupos de trabajo guardados: {errorGruposDefault}</span>
+            <button type="button" onClick={() => void cargarGruposDefault()} className="rounded-lg border border-destructive/40 px-3 py-1.5 font-medium">
+              Reintentar
+            </button>
+          </div>
+        )}
 
         <CalculadoraCierre open={calcCierreOpen} onClose={() => setCalcCierreOpen(false)} />
         <section className="rounded-2xl border border-border bg-card p-4">

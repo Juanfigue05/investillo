@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { Layout } from "@/components/Layout";
 import { fechaHoyColombia, formatCurrency } from "@/lib/utils";
+import { leerRespuestaApi } from "@/lib/respuesta-api";
 import { Wallet, Landmark, CreditCard, Banknote } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 
@@ -100,19 +101,34 @@ export default function ReportePagos() {
   const [porMes, setPorMes] = useState<MesPago[]>([]);
   const [mesSeleccionado, setMesSeleccionado] = useState("");
   const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState("");
 
-  useEffect(() => {
-    fetch(`${API}/reportes/formas-pago`)
-      .then((r) => r.json())
-      .then((data) => {
-        const dias = Array.isArray(data?.porDia) ? data.porDia.filter((dia: DiaPago) => typeof dia?.fecha === "string") : [];
-        const meses = Array.isArray(data?.porMes) ? data.porMes.filter((mes: MesPago) => typeof mes?.mes === "string" && /^\d{4}-\d{2}$/.test(mes.mes)) : [];
-        setPorDia(dias);
-        setPorMes(meses);
-        if (meses.length) setMesSeleccionado(meses[meses.length - 1].mes);
-      })
-      .finally(() => setCargando(false));
-  }, []);
+  const cargar = async () => {
+    setCargando(true);
+    setErrorCarga("");
+    try {
+      const data = await leerRespuestaApi<{
+        porDia: DiaPago[];
+        porMes: MesPago[];
+      }>(fetch(`${API}/reportes/formas-pago`));
+      if (!Array.isArray(data?.porDia) || !Array.isArray(data?.porMes)) {
+        throw new Error("La respuesta del servidor no tiene el formato esperado.");
+      }
+      const dias = data.porDia.filter((dia) => typeof dia?.fecha === "string");
+      const meses = data.porMes.filter((mes) =>
+        typeof mes?.mes === "string" && /^\d{4}-\d{2}$/.test(mes.mes),
+      );
+      setPorDia(dias);
+      setPorMes(meses);
+      if (meses.length) setMesSeleccionado(meses[meses.length - 1].mes);
+    } catch (error) {
+      setErrorCarga(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => { void cargar(); }, []);
 
   const diasDelMes = useMemo(
     () => porDia.filter((d) => d.fecha.startsWith(mesSeleccionado)).sort((a, b) => a.fecha.localeCompare(b.fecha)),
@@ -186,6 +202,11 @@ export default function ReportePagos() {
 
         {cargando ? (
           <div className="text-center py-10 text-muted-foreground text-sm">Cargando reporte...</div>
+        ) : errorCarga ? (
+          <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-5 text-center text-sm text-destructive">
+            <p>No se pudo cargar el reporte de pagos: {errorCarga}</p>
+            <button type="button" onClick={() => void cargar()} className="mt-3 rounded-lg border border-destructive/40 px-4 py-2">Reintentar</button>
+          </div>
         ) : porDia.length === 0 ? (
           <div className="bg-card border border-border rounded-2xl p-10 text-center text-muted-foreground">
             <Wallet className="w-10 h-10 mx-auto mb-3 opacity-30" />

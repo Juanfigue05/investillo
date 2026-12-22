@@ -44,6 +44,7 @@ export * from "./getVentasResumenParams";
 export * from "./healthStatus";
 export * from "./historialDia";
 export * from "./historialDiaInput";
+export * from "./historialDiaResumen";
 export * from "./historialDiaUpdate";
 export * from "./historialPrecio";
 export * from "./manoObra";

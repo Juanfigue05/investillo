@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { eventosSincronizacionTable, movimientosInventarioTable, ventasDiariasTable, productosTable } from "@workspace/db/schema";
-import { eq, sql, and, gte, lte } from "drizzle-orm";
+import { eq, sql, and, inArray } from "drizzle-orm";
 import { manoObraTable, distribucionesTable, trabajadoresTable, operacionesSincronizadasTable } from "@workspace/db/schema";
 import { esLineaManoObra } from "../lib/conceptos-mano-obra";
 import {
@@ -56,16 +56,17 @@ async function ajustarStockVenta(tx: Tx, productoId: number, delta: number) {
   await guardarExistencias(tx, productoId, local, bodega);
 }
 
-async function mapVenta(v: typeof ventasDiariasTable.$inferSelect) {
-  let manoObraId = v.manoObraId;
-  if (!manoObraId && v.tipoLinea === "manoobra") {
-    const [legacy] = await db.select({ id: manoObraTable.id }).from(manoObraTable)
-      .where(and(eq(manoObraTable.fecha, v.fecha), eq(manoObraTable.descripcion, v.referencia)));
-    manoObraId = legacy?.id ?? null;
-  }
-  const distribuciones = manoObraId
-    ? await db.select().from(distribucionesTable).where(eq(distribucionesTable.manoObraId, manoObraId))
-    : [];
+type VentaDiariaRow = typeof ventasDiariasTable.$inferSelect;
+type DistribucionVenta = Pick<
+  typeof distribucionesTable.$inferSelect,
+  "manoObraId" | "trabajadorId" | "trabajadorNombre" | "valor"
+>;
+
+function serializarVenta(
+  v: VentaDiariaRow,
+  manoObraId: number | null,
+  distribuciones: DistribucionVenta[],
+) {
   return {
     id: v.id,
     fecha: v.fecha,
@@ -86,8 +87,109 @@ async function mapVenta(v: typeof ventasDiariasTable.$inferSelect) {
     formaPago: v.formaPago,
     creadoEn: v.creadoEn,
     manoObraId,
-    distribuciones: distribuciones.map((d) => ({ trabajadorId: d.trabajadorId, trabajadorNombre: d.trabajadorNombre, valor: toNum(d.valor) })),
+    distribuciones: distribuciones.map((d) => ({
+      trabajadorId: d.trabajadorId,
+      trabajadorNombre: d.trabajadorNombre,
+      valor: toNum(d.valor),
+    })),
   };
+}
+
+async function mapVenta(v: VentaDiariaRow) {
+  let manoObraId = v.manoObraId;
+  if (!manoObraId && v.tipoLinea === "manoobra") {
+    const [legacy] = await db.select({ id: manoObraTable.id }).from(manoObraTable)
+      .where(and(eq(manoObraTable.fecha, v.fecha), eq(manoObraTable.descripcion, v.referencia)));
+    manoObraId = legacy?.id ?? null;
+  }
+  const distribuciones = manoObraId
+    ? await db.select({
+        manoObraId: distribucionesTable.manoObraId,
+        trabajadorId: distribucionesTable.trabajadorId,
+        trabajadorNombre: distribucionesTable.trabajadorNombre,
+        valor: distribucionesTable.valor,
+      }).from(distribucionesTable).where(eq(distribucionesTable.manoObraId, manoObraId))
+    : [];
+  return serializarVenta(v, manoObraId, distribuciones);
+}
+
+async function mapVentasDeFecha(ventas: VentaDiariaRow[], fecha: string) {
+  const ventasManoObraLegacy = ventas.filter(
+    (venta) => !venta.manoObraId && venta.tipoLinea === "manoobra",
+  );
+  const referenciasLegacy = [
+    ...new Set(ventasManoObraLegacy.map((venta) => venta.referencia)),
+  ];
+  const manoObraIdPorReferencia = new Map<string, number>();
+
+  if (referenciasLegacy.length > 0) {
+    const manoObraLegacy = await db
+      .select({
+        id: manoObraTable.id,
+        descripcion: manoObraTable.descripcion,
+      })
+      .from(manoObraTable)
+      .where(
+        and(
+          eq(manoObraTable.fecha, fecha),
+          inArray(manoObraTable.descripcion, referenciasLegacy),
+        ),
+      );
+    for (const manoObra of manoObraLegacy) {
+      if (!manoObraIdPorReferencia.has(manoObra.descripcion)) {
+        manoObraIdPorReferencia.set(manoObra.descripcion, manoObra.id);
+      }
+    }
+  }
+
+  const manoObraIdPorVenta = new Map<number, number | null>();
+  for (const venta of ventas) {
+    manoObraIdPorVenta.set(
+      venta.id,
+      venta.manoObraId ??
+        (venta.tipoLinea === "manoobra"
+          ? manoObraIdPorReferencia.get(venta.referencia) ?? null
+          : null),
+    );
+  }
+  const manoObraIds = [
+    ...new Set(
+      [...manoObraIdPorVenta.values()].filter(
+        (id): id is number => id !== null,
+      ),
+    ),
+  ];
+  const distribucionesPorManoObra = new Map<number, DistribucionVenta[]>();
+
+  if (manoObraIds.length > 0) {
+    const distribuciones = await db
+      .select({
+        manoObraId: distribucionesTable.manoObraId,
+        trabajadorId: distribucionesTable.trabajadorId,
+        trabajadorNombre: distribucionesTable.trabajadorNombre,
+        valor: distribucionesTable.valor,
+      })
+      .from(distribucionesTable)
+      .where(inArray(distribucionesTable.manoObraId, manoObraIds));
+
+    for (const distribucion of distribuciones) {
+      const agrupadas =
+        distribucionesPorManoObra.get(distribucion.manoObraId) ?? [];
+      agrupadas.push(distribucion);
+      distribucionesPorManoObra.set(distribucion.manoObraId, agrupadas);
+    }
+  }
+
+  return ventas.map((venta) => {
+    const manoObraId = manoObraIdPorVenta.get(venta.id) ?? null;
+    return serializarVenta(
+      venta,
+      manoObraId,
+      manoObraId === null
+        ? []
+        : distribucionesPorManoObra.get(manoObraId) ?? [],
+    );
+  });
 }
 
 router.get("/resumen", async (req, res) => {
@@ -129,7 +231,7 @@ router.get("/", async (req, res) => {
   if (fecha) {
     const ventas = await db.select().from(ventasDiariasTable).where(eq(ventasDiariasTable.fecha, String(fecha)));
     const ordenadas = [...ventas].sort(compararVentasPorOrden);
-    res.json(await Promise.all(ordenadas.map(mapVenta)));
+    res.json(await mapVentasDeFecha(ordenadas, String(fecha)));
     return;
   }
   const ventas = await db.select().from(ventasDiariasTable);
