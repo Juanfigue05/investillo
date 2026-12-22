@@ -1739,8 +1739,8 @@ export default function Compras() {
                           <h4 className="text-sm font-bold text-foreground mb-3">
                             Registrar llegada de mercancía
                           </h4>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                            <div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+                            <div className="col-span-2 sm:col-span-2 lg:col-span-2">
                               <label className="block text-xs text-muted-foreground mb-1">
                                 Cantidad recibida
                               </label>
@@ -1762,7 +1762,7 @@ export default function Compras() {
                                         cantidadLocal: e.target.value,
                                       })
                                     }
-                                    className="w-full bg-card border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
+                                    className="w-full min-w-0 appearance-none bg-card border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
                                   />
                                 </div>
                                 <div>
@@ -1778,7 +1778,7 @@ export default function Compras() {
                                         cantidadBodega: e.target.value,
                                       })
                                     }
-                                    className="w-full bg-card border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
+                                    className="w-full min-w-0 appearance-none bg-card border border-border px-2 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-primary outline-none"
                                   />
                                 </div>
                               </div>
