@@ -393,11 +393,15 @@ export default function VentasDiarias() {
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: ["/api/ventas"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/manoobra"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] });
           setEditingId(null);
         },
         onError: (error) => {
           if (esOperacionEncoladaOffline(error)) {
             queryClient.invalidateQueries({ queryKey: ["/api/ventas"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/manoobra"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] });
             setEditingId(null);
             return;
           }
@@ -523,6 +527,8 @@ export default function VentasDiarias() {
          {
           onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["/api/ventas"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/manoobra"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] });
             queryClient.invalidateQueries({ queryKey: ["/api/inventario"] });
             queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
             setNewRow((prev) => ({ ...prev, productoSeleccionado: "", productoNombreManual: "", valorAbono: 0 }));
@@ -530,6 +536,8 @@ export default function VentasDiarias() {
           onError: async (error) => {
             if (esOperacionEncoladaOffline(error)) {
               queryClient.invalidateQueries({ queryKey: ["/api/ventas"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/manoobra"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] });
               queryClient.invalidateQueries({ queryKey: ["/api/inventario"] });
               queryClient.invalidateQueries({ queryKey: ["/api/compras"] });
               setNewRow((prev) => ({ ...prev, productoSeleccionado: "", productoNombreManual: "", valorAbono: 0 }));
@@ -865,7 +873,7 @@ export default function VentasDiarias() {
           <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-blue-500/30 border border-blue-500/50"></div> Crédito / Abono</div>
         </div>
       </div>
-      {pagoCreditoAntiguoOpen && <PagoCreditoAntiguoModal fecha={fecha} productos={(productos || []) as any[]} trabajadores={(trabajadores || []) as any[]} onClose={() => setPagoCreditoAntiguoOpen(false)} onSaved={async (nuevasVentas) => { setPagoCreditoAntiguoOpen(false); if (nuevasVentas.length) queryClient.setQueryData(["/api/ventas", { fecha }], (actuales: any[] = []) => [...actuales, ...nuevasVentas]); await queryClient.refetchQueries({ queryKey: ["/api/ventas", { fecha }] }); }} />}
+      {pagoCreditoAntiguoOpen && <PagoCreditoAntiguoModal fecha={fecha} productos={(productos || []) as any[]} trabajadores={(trabajadores || []) as any[]} onClose={() => setPagoCreditoAntiguoOpen(false)} onSaved={async (nuevasVentas) => { setPagoCreditoAntiguoOpen(false); if (nuevasVentas.length) queryClient.setQueryData(["/api/ventas", { fecha }], (actuales: any[] = []) => [...actuales, ...nuevasVentas]); await queryClient.refetchQueries({ queryKey: ["/api/ventas", { fecha }] }); queryClient.invalidateQueries({ queryKey: ["/api/manoobra"] }); queryClient.invalidateQueries({ queryKey: ["/api/trabajadores"] }); }} />}
       <ConfirmDeleteDialog
         open={deleteVentaId !== null}
         windowMs={3_000}

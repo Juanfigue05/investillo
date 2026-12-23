@@ -313,6 +313,8 @@ export interface Compra {
   creadoEn?: string;
   actualizadoEn?: string;
   cantidadRecibida?: number | null;
+  cantidadLocalRecibida?: number | null;
+  cantidadBodegaRecibida?: number | null;
   fechaLlegada?: string | null;
   proveedor?: string | null;
   precioCompraRegistrado?: number | null;
@@ -361,8 +363,11 @@ export interface PreciosInventario {
 
 export interface CorregirCompraBody {
   cantidadRecibida: number;
+  cantidadLocal?: number;
+  cantidadBodega?: number;
   precioCompraRegistrado?: number;
   precioVentaRegistrado?: number;
+  proveedor?: string;
   productoId?: number;
   preciosInventarioAntesManual?: PreciosInventario;
   preciosInventarioActualesEsperados?: PreciosInventario;

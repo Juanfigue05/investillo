@@ -895,6 +895,8 @@ export const GetComprasResponseItem = zod.object({
   creadoEn: zod.coerce.date().optional(),
   actualizadoEn: zod.coerce.date().optional(),
   cantidadRecibida: zod.number().nullish(),
+  cantidadLocalRecibida: zod.number().nullish(),
+  cantidadBodegaRecibida: zod.number().nullish(),
   fechaLlegada: zod.string().nullish(),
   proveedor: zod.string().nullish(),
   precioCompraRegistrado: zod.number().nullish(),
@@ -947,6 +949,8 @@ export const ActualizarCompraResponse = zod.object({
   creadoEn: zod.coerce.date().optional(),
   actualizadoEn: zod.coerce.date().optional(),
   cantidadRecibida: zod.number().nullish(),
+  cantidadLocalRecibida: zod.number().nullish(),
+  cantidadBodegaRecibida: zod.number().nullish(),
   fechaLlegada: zod.string().nullish(),
   proveedor: zod.string().nullish(),
   precioCompraRegistrado: zod.number().nullish(),
@@ -966,7 +970,7 @@ export const EliminarCompraResponse = zod.object({
 });
 
 /**
- * @summary Corregir una compra llegada y reasignar su producto
+ * @summary Editar una compra recibida, su proveedor y distribución de inventario
  */
 export const ReubicarProductoCompraParams = zod.object({
   id: zod.coerce.number(),
@@ -974,8 +978,11 @@ export const ReubicarProductoCompraParams = zod.object({
 
 export const ReubicarProductoCompraBody = zod.object({
   cantidadRecibida: zod.number(),
+  cantidadLocal: zod.number().optional(),
+  cantidadBodega: zod.number().optional(),
   precioCompraRegistrado: zod.number().optional(),
   precioVentaRegistrado: zod.number().optional(),
+  proveedor: zod.string().optional(),
   productoId: zod.number().optional(),
   preciosInventarioAntesManual: zod
     .object({
@@ -1009,6 +1016,8 @@ export const ReubicarProductoCompraResponse = zod.object({
   creadoEn: zod.coerce.date().optional(),
   actualizadoEn: zod.coerce.date().optional(),
   cantidadRecibida: zod.number().nullish(),
+  cantidadLocalRecibida: zod.number().nullish(),
+  cantidadBodegaRecibida: zod.number().nullish(),
   fechaLlegada: zod.string().nullish(),
   proveedor: zod.string().nullish(),
   precioCompraRegistrado: zod.number().nullish(),

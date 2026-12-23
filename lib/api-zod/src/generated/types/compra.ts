@@ -20,6 +20,8 @@ export interface Compra {
   creadoEn?: Date;
   actualizadoEn?: Date;
   cantidadRecibida?: number | null;
+  cantidadLocalRecibida?: number | null;
+  cantidadBodegaRecibida?: number | null;
   fechaLlegada?: string | null;
   proveedor?: string | null;
   precioCompraRegistrado?: number | null;

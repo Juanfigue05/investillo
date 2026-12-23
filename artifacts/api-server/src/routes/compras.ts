@@ -82,6 +82,12 @@ function mapCompra(
     stockMinimo: toNum(c.stockMinimo),
     estado: c.estado,
     cantidadRecibida: c.cantidadRecibida ? toNum(c.cantidadRecibida) : null,
+    cantidadLocalRecibida: c.cantidadLocalRecibida
+      ? toNum(c.cantidadLocalRecibida)
+      : null,
+    cantidadBodegaRecibida: c.cantidadBodegaRecibida
+      ? toNum(c.cantidadBodegaRecibida)
+      : null,
     fechaLlegada: c.fechaLlegada || null,
     proveedor: c.proveedor || null,
     precioCompraRegistrado: c.precioCompraRegistrado ? toNum(c.precioCompraRegistrado) : null,
@@ -204,6 +210,47 @@ async function ajustarStockPorCompra(
     antes.bodega,
     local,
     bodega,
+    motivo,
+  );
+}
+
+async function ajustarDistribucionPorCompra(
+  tx: CompraTransaction,
+  operationId: string,
+  productoId: number,
+  deltaLocal: number,
+  deltaBodega: number,
+  motivo: string,
+) {
+  if (deltaLocal === 0 && deltaBodega === 0) return;
+  const producto = await bloquearProducto(tx, productoId);
+  if (!producto) {
+    throw new CompraRouteError(
+      `Producto ${productoId} no encontrado para ajustar la compra.`,
+      404,
+    );
+  }
+  const antes = leerExistencias(producto);
+  validarExistenciasNoNegativas(antes);
+  const local = Math.round((antes.local + deltaLocal) * 1000) / 1000;
+  const bodega = Math.round((antes.bodega + deltaBodega) * 1000) / 1000;
+  if (local < -0.0001 || bodega < -0.0001) {
+    throw new CompraRouteError(
+      "No se puede corregir la compra: no hay existencias suficientes en la ubicación indicada.",
+      409,
+    );
+  }
+  const localFinal = Math.max(0, local);
+  const bodegaFinal = Math.max(0, bodega);
+  await guardarExistencias(tx, productoId, localFinal, bodegaFinal);
+  await registrarMovimientoCompra(
+    tx,
+    operationId,
+    producto,
+    antes.local,
+    antes.bodega,
+    localFinal,
+    bodegaFinal,
     motivo,
   );
 }
@@ -870,6 +917,9 @@ router.patch("/:id/corregir", async (req, res) => {
     cantidadRecibida,
     precioCompraRegistrado,
     precioVentaRegistrado,
+    cantidadLocal,
+    cantidadBodega,
+    proveedor,
     productoId,
     preciosInventarioAntesManual,
     preciosInventarioActualesEsperados,
@@ -923,11 +973,37 @@ router.patch("/:id/corregir", async (req, res) => {
         Math.abs(localAnterior + bodegaAnterior - cantidadVieja) <= 0.0001
           ? { local: localAnterior, bodega: bodegaAnterior }
           : { local: cantidadVieja, bodega: 0 };
-      const proporcionLocal =
-        cantidadVieja > 0 ? distribucionAnterior.local / cantidadVieja : 1;
-      const cantidadLocalNueva =
-        Math.round(cantidadNueva * proporcionLocal * 1000) / 1000;
-      const cantidadBodegaNueva = cantidadNueva - cantidadLocalNueva;
+      let cantidadLocalNueva: number;
+      let cantidadBodegaNueva: number;
+      if (cantidadLocal !== undefined || cantidadBodega !== undefined) {
+        cantidadLocalNueva =
+          cantidadLocal === undefined
+            ? cantidadNueva - parseNumeroColombia(cantidadBodega)
+            : parseNumeroColombia(cantidadLocal);
+        cantidadBodegaNueva =
+          cantidadBodega === undefined
+            ? cantidadNueva - cantidadLocalNueva
+            : parseNumeroColombia(cantidadBodega);
+        if (
+          !Number.isFinite(cantidadLocalNueva) ||
+          !Number.isFinite(cantidadBodegaNueva) ||
+          cantidadLocalNueva < 0 ||
+          cantidadBodegaNueva < 0 ||
+          Math.abs(cantidadLocalNueva + cantidadBodegaNueva - cantidadNueva) >
+            0.0001
+        ) {
+          throw new CompraRouteError(
+            "La cantidad recibida debe coincidir con la suma de las cantidades de local y bodega.",
+            400,
+          );
+        }
+      } else {
+        const proporcionLocal =
+          cantidadVieja > 0 ? distribucionAnterior.local / cantidadVieja : 1;
+        cantidadLocalNueva =
+          Math.round(cantidadNueva * proporcionLocal * 1000) / 1000;
+        cantidadBodegaNueva = cantidadNueva - cantidadLocalNueva;
+      }
       let productoDestino: typeof productosTable.$inferSelect | undefined;
       let historialPrecioId: number | undefined;
       let preciosAntesCorreccion: PreciosInventarioCompra | undefined;
@@ -982,32 +1058,31 @@ router.patch("/:id/corregir", async (req, res) => {
           preciosManuales,
         );
         historialPrecioId = resultadoRestauracion.historialPrecioId;
-        await ajustarStockPorCompra(
+        await ajustarDistribucionPorCompra(
           tx,
           operationId,
           existing.productoId,
-          -cantidadVieja,
+          -distribucionAnterior.local,
+          -distribucionAnterior.bodega,
           "correccion_producto_compra",
         );
-        await ajustarStockPorCompra(
+        await ajustarDistribucionPorCompra(
           tx,
           operationId,
           productoIdNuevo,
-          cantidadNueva,
+          cantidadLocalNueva,
+          cantidadBodegaNueva,
           "correccion_producto_compra",
-          { local: cantidadLocalNueva, bodega: cantidadBodegaNueva },
         );
       } else {
-        const delta = cantidadNueva - cantidadVieja;
-        if (delta !== 0) {
-          await ajustarStockPorCompra(
-            tx,
-            operationId,
-            existing.productoId,
-            delta,
-            "correccion_compra",
-          );
-        }
+        await ajustarDistribucionPorCompra(
+          tx,
+          operationId,
+          existing.productoId,
+          cantidadLocalNueva - distribucionAnterior.local,
+          cantidadBodegaNueva - distribucionAnterior.bodega,
+          "correccion_compra",
+        );
       }
 
       if (precioVentaRegistrado !== undefined) {
@@ -1072,6 +1147,10 @@ router.patch("/:id/corregir", async (req, res) => {
           precioVentaRegistrado !== undefined
             ? String(parseNumeroColombia(precioVentaRegistrado))
             : existing.precioVentaRegistrado,
+        proveedor:
+          proveedor !== undefined
+            ? String(proveedor).trim() || null
+            : existing.proveedor,
         actualizadoEn: new Date(),
       };
       if (cambiarProducto && productoDestino) {

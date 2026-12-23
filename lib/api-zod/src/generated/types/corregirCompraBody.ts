@@ -9,8 +9,11 @@ import type { PreciosInventario } from "./preciosInventario";
 
 export interface CorregirCompraBody {
   cantidadRecibida: number;
+  cantidadLocal?: number;
+  cantidadBodega?: number;
   precioCompraRegistrado?: number;
   precioVentaRegistrado?: number;
+  proveedor?: string;
   productoId?: number;
   preciosInventarioAntesManual?: PreciosInventario;
   preciosInventarioActualesEsperados?: PreciosInventario;

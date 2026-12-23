@@ -528,7 +528,9 @@ export default function Compras() {
   const [editandoLlegadaId, setEditandoLlegadaId] = useState<number | null>(
     null,
   );
-  const [editCantidad, setEditCantidad] = useState("");
+  const [editCantidadLocal, setEditCantidadLocal] = useState("");
+  const [editCantidadBodega, setEditCantidadBodega] = useState("");
+  const [editProveedor, setEditProveedor] = useState("");
   const [editPrecioCompra, setEditPrecioCompra] = useState("");
   const [editPrecioVenta, setEditPrecioVenta] = useState("");
   const [editProductoId, setEditProductoId] = useState<number | null>(null);
@@ -1302,7 +1304,7 @@ export default function Compras() {
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-lg font-bold text-foreground">
-                Corregir llegada
+                Editar compra recibida
               </h3>
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
@@ -1325,13 +1327,45 @@ export default function Compras() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
-                  Cantidad correcta
+                  Cantidad recibida en local
                 </label>
                 <input
                   type="number"
-                  value={editCantidad}
-                  onChange={(e) => setEditCantidad(e.target.value)}
+                  min="0"
+                  step="0.001"
+                  value={editCantidadLocal}
+                  onChange={(e) => setEditCantidadLocal(e.target.value)}
                   className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                  Cantidad recibida en bodega
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.001"
+                  value={editCantidadBodega}
+                  onChange={(e) => setEditCantidadBodega(e.target.value)}
+                  className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Total recibido: {editCantidadLocal || editCantidadBodega
+                    ? parseNumberCO(editCantidadLocal) + parseNumberCO(editCantidadBodega)
+                    : 0}
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                  Proveedor
+                </label>
+                <input
+                  type="text"
+                  value={editProveedor}
+                  onChange={(e) => setEditProveedor(e.target.value)}
+                  className="w-full bg-background border border-border px-3 py-2 rounded-lg text-sm"
+                  placeholder="Nombre del proveedor..."
                 />
               </div>
               <div>
@@ -1426,7 +1460,12 @@ export default function Compras() {
                     setGuardandoCorreccion(true);
                     try {
                       const payload: Record<string, unknown> = {
-                        cantidadRecibida: editCantidad,
+                        cantidadRecibida:
+                          parseNumberCO(editCantidadLocal) +
+                          parseNumberCO(editCantidadBodega),
+                        cantidadLocal: parseNumberCO(editCantidadLocal),
+                        cantidadBodega: parseNumberCO(editCantidadBodega),
+                        proveedor: editProveedor,
                         precioCompraRegistrado: editPrecioCompra,
                         precioVentaRegistrado: editPrecioVenta,
                         productoId: editProductoId,
@@ -2195,8 +2234,20 @@ export default function Compras() {
                                                     setEditProductoId(
                                                       compra.productoId,
                                                     );
-                                                    setEditCantidad(
-                                                      String(cantRec),
+                                                    setEditCantidadLocal(
+                                                      String(
+                                                        compra.cantidadLocalRecibida ??
+                                                          cantRec,
+                                                      ),
+                                                    );
+                                                    setEditCantidadBodega(
+                                                      String(
+                                                        compra.cantidadBodegaRecibida ??
+                                                          0,
+                                                      ),
+                                                    );
+                                                    setEditProveedor(
+                                                      compra.proveedor || "",
                                                     );
                                                     setEditPrecioCompra(
                                                       String(precioC),

@@ -524,6 +524,55 @@ describe("llegada de compras", () => {
     });
   });
 
+  it("corrige proveedor y distribución de una compra recibida en local y bodega", async () => {
+    const operation = operationId();
+    const productoId = await crearProducto();
+    const compraId = await crearCompra(productoId, "llegado");
+
+    const response = await request(app)
+      .patch(`/api/compras/${compraId}/corregir`)
+      .set("X-Operation-Id", operation)
+      .send({
+        cantidadRecibida: 3,
+        cantidadLocal: 1,
+        cantidadBodega: 2,
+        proveedor: "  Proveedor nuevo  ",
+      });
+
+    expect(response.status).toBe(200);
+    expect(await stock(productoId)).toMatchObject({
+      stockActual: "11.000",
+      stockLocal: "5.000",
+      stockBodega: "6.000",
+    });
+    expect(await compra(compraId)).toMatchObject({
+      cantidadRecibida: "3.000",
+      cantidadLocalRecibida: "1.000",
+      cantidadBodegaRecibida: "2.000",
+      proveedor: "Proveedor nuevo",
+    });
+  });
+
+  it("rechaza una distribución que no coincide con la cantidad recibida", async () => {
+    const operation = operationId();
+    const productoId = await crearProducto();
+    const compraId = await crearCompra(productoId, "llegado");
+    const stockAntes = await stock(productoId);
+
+    const response = await request(app)
+      .patch(`/api/compras/${compraId}/corregir`)
+      .set("X-Operation-Id", operation)
+      .send({
+        cantidadRecibida: 3,
+        cantidadLocal: 1,
+        cantidadBodega: 1,
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/suma de las cantidades/i);
+    expect(await stock(productoId)).toEqual(stockAntes);
+  });
+
   it("restaura el precio de venta anterior al eliminar una llegada corregida", async () => {
     const operationLlegada = operationId();
     const operationCorreccion = operationId();

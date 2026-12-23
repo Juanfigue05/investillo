@@ -2114,7 +2114,7 @@ export const useEliminarCompra = <
 };
 
 /**
- * @summary Corregir una compra llegada y reasignar su producto
+ * @summary Editar una compra recibida, su proveedor y distribución de inventario
  */
 export const getReubicarProductoCompraUrl = (id: number) => {
   return `/api/compras/${id}/corregir`;
@@ -2178,7 +2178,7 @@ export type ReubicarProductoCompraMutationBody = BodyType<CorregirCompraBody>;
 export type ReubicarProductoCompraMutationError = ErrorType<ErrorResponse>;
 
 /**
- * @summary Corregir una compra llegada y reasignar su producto
+ * @summary Editar una compra recibida, su proveedor y distribución de inventario
  */
 export const useReubicarProductoCompra = <
   TError = ErrorType<ErrorResponse>,

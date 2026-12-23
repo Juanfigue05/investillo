@@ -154,6 +154,7 @@ export const crearLotePagoAntiguoRequest = z.object({
     beneficio: numero.optional(),
     descripcion: textoOpcional,
     formaPago: textoOpcional,
+    distribuciones: z.array(distribucionSchema).optional(),
   }).passthrough()).min(1),
 }).passthrough();
 
@@ -205,8 +206,11 @@ export const llegadaLoteComprasRequest = z.object({
 
 export const corregirCompraRequest = z.object({
   cantidadRecibida: numeroNoNegativo,
+  cantidadLocal: numeroNoNegativo.optional(),
+  cantidadBodega: numeroNoNegativo.optional(),
   precioCompraRegistrado: numeroNoNegativo.optional(),
   precioVentaRegistrado: numeroNoNegativo.optional(),
+  proveedor: z.string().optional(),
   productoId: idPositivo.optional(),
   preciosInventarioAntesManual: z.object({
     precioCompra: numeroNoNegativo,

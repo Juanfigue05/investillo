@@ -564,7 +564,7 @@ paths:
     patch:
       operationId: reubicarProductoCompra
       tags: [compras]
-      summary: Corregir una compra llegada y reasignar su producto
+      summary: Editar una compra recibida, su proveedor y distribución de inventario
       parameters:
         - name: id
           in: path
@@ -1753,6 +1753,12 @@ components:
         cantidadRecibida:
           type: number
           nullable: true
+        cantidadLocalRecibida:
+          type: number
+          nullable: true
+        cantidadBodegaRecibida:
+          type: number
+          nullable: true
         fechaLlegada:
           type: string
           nullable: true
@@ -1821,10 +1827,16 @@ components:
       properties:
         cantidadRecibida:
           type: number
+        cantidadLocal:
+          type: number
+        cantidadBodega:
+          type: number
         precioCompraRegistrado:
           type: number
         precioVentaRegistrado:
           type: number
+        proveedor:
+          type: string
         productoId:
           type: integer
         preciosInventarioAntesManual:

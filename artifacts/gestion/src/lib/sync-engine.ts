@@ -13,8 +13,8 @@ const API = "/api";
 let sincronizando = false;
 
 const QUERY_KEYS_POR_TIPO: Record<string, string[]> = {
-  venta: ["/api/ventas", "/api/inventario"],
-  venta_lote_pago_antiguo: ["/api/ventas"],
+  venta: ["/api/ventas", "/api/inventario", "/api/manoobra", "/api/trabajadores"],
+  venta_lote_pago_antiguo: ["/api/ventas", "/api/manoobra", "/api/trabajadores"],
   manoobra_venta: ["/api/ventas", "/api/manoobra", "/api/trabajadores"],
   credito: ["/api/creditos", "/api/ventas", "/api/trabajadores", "/api/inventario"],
   compra: ["/api/compras", "/api/inventario", "/api/historial-precios"],

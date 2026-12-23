@@ -337,7 +337,11 @@ router.post("/lote-pago-antiguo", async (req, res) => {
         return {
           fecha: String(item.fecha),
           referencia: String(item.referencia || ""),
-          tipoLinea: item.tipoLinea === "manoobra" || esLineaManoObra(productoNombre, productoId) ? "manoobra" : "venta",
+          tipoLinea: item.tipoLinea === "credito"
+            ? "credito"
+            : item.tipoLinea === "manoobra" || esLineaManoObra(productoNombre, productoId)
+              ? "manoobra"
+              : "venta",
           productoId,
           productoNombre,
           productoCodigo: item.productoCodigo ? String(item.productoCodigo) : null,
@@ -355,6 +359,59 @@ router.post("/lote-pago-antiguo", async (req, res) => {
       });
       if (valores.some((item) => !item.fecha || !item.referencia || !item.productoNombre || !Number.isFinite(Number(item.precioVentaUnidad)))) throw new Error("Todas las filas deben tener fecha, referencia, concepto y precio de venta válidos");
       const insertadas = await tx.insert(ventasDiariasTable).values(valores).returning();
+      const ventasFinales: VentaDiariaRow[] = [];
+      for (const [index, venta] of insertadas.entries()) {
+        const item = items[index];
+        if (venta.tipoLinea !== "manoobra") {
+          ventasFinales.push(venta);
+          continue;
+        }
+
+        const distribuciones = Array.isArray(item?.distribuciones)
+          ? item.distribuciones as Array<{
+              trabajadorId: number | string;
+              trabajadorNombre?: string;
+              valor: number | string;
+            }>
+          : [];
+        const [manoObra] = await tx.insert(manoObraTable).values({
+          fecha: venta.fecha,
+          descripcion: venta.referencia,
+          valorTotal: venta.precioVentaTotal,
+        }).returning();
+
+        for (const distribucion of distribuciones) {
+          const trabajadorId = Number(distribucion.trabajadorId);
+          const valor = parseFloat(String(distribucion.valor));
+          await tx.insert(distribucionesTable).values({
+            manoObraId: manoObra.id,
+            trabajadorId,
+            trabajadorNombre: distribucion.trabajadorNombre || `Trabajador ${trabajadorId}`,
+            valor: String(valor),
+            descuentoSeguro: "0",
+            descuentoOtros: "0",
+          });
+          const [trabajador] = await tx.select().from(trabajadoresTable)
+            .where(eq(trabajadoresTable.id, trabajadorId));
+          if (trabajador) {
+            await tx.update(trabajadoresTable)
+              .set({ totalGanado: String(toNum(trabajador.totalGanado) + valor) })
+              .where(eq(trabajadoresTable.id, trabajadorId));
+          }
+        }
+
+        const [ventaActualizada] = await tx.update(ventasDiariasTable)
+          .set({ manoObraId: manoObra.id })
+          .where(eq(ventasDiariasTable.id, venta.id))
+          .returning();
+        if (!ventaActualizada) {
+          throw new Error("No se pudo vincular la mano de obra con su venta.");
+        }
+        await tx.update(manoObraTable)
+          .set({ ventaId: venta.id })
+          .where(eq(manoObraTable.id, manoObra.id));
+        ventasFinales.push(ventaActualizada);
+      }
       if (!req.header("x-sync-apply")) {
         await tx.insert(eventosSincronizacionTable).values({
           operationId,
@@ -373,7 +430,7 @@ router.post("/lote-pago-antiguo", async (req, res) => {
         });
       }
       await tx.insert(operacionesSincronizadasTable).values({ operationId, tipo: "venta_lote_pago_antiguo", recursoId: insertadas[0].id }).onConflictDoNothing();
-      return insertadas;
+      return ventasFinales;
     });
     res.status(201).json(await Promise.all(creadas.map(mapVenta)));
   } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : String(error) }); }
@@ -655,6 +712,23 @@ router.delete("/:id", async (req, res) => {
       const [venta] = await tx.select().from(ventasDiariasTable).where(eq(ventasDiariasTable.id, id));
       if (venta && (venta.tipoLinea === "venta" || !venta.tipoLinea) && venta.productoId && !venta.creditoAbonoId && venta.afectaInventario === true && debeAjustarInventarioVenta(venta)) {
         await ajustarStockVenta(tx, venta.productoId, -toNum(venta.cantidad));
+      }
+      if (venta?.manoObraId) {
+        const distribuciones = await tx.select().from(distribucionesTable)
+          .where(eq(distribucionesTable.manoObraId, venta.manoObraId));
+        for (const distribucion of distribuciones) {
+          const [trabajador] = await tx.select().from(trabajadoresTable)
+            .where(eq(trabajadoresTable.id, distribucion.trabajadorId));
+          if (trabajador) {
+            await tx.update(trabajadoresTable)
+              .set({ totalGanado: String(toNum(trabajador.totalGanado) - toNum(distribucion.valor)) })
+              .where(eq(trabajadoresTable.id, distribucion.trabajadorId));
+          }
+        }
+        await tx.delete(distribucionesTable)
+          .where(eq(distribucionesTable.manoObraId, venta.manoObraId));
+        await tx.delete(manoObraTable)
+          .where(eq(manoObraTable.id, venta.manoObraId));
       }
 
       await tx.delete(ventasDiariasTable).where(eq(ventasDiariasTable.id, id));
