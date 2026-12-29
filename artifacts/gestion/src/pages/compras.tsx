@@ -120,6 +120,11 @@ function agruparPorAnioMes(llegadas: any[]) {
     if (!meses.has(mes)) meses.set(mes, []);
     meses.get(mes)!.push(c);
   }
+  for (const meses of porAnio.values()) {
+    for (const items of meses.values()) {
+      items.sort((a, b) => b.fechaLlegada.localeCompare(a.fechaLlegada));
+    }
+  }
   return [...porAnio.entries()]
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([anio, meses]) => ({
