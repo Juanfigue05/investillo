@@ -322,6 +322,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Credito"
+        "400":
+          description: El registro Nos Debe supera el límite de 10 ítems
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /creditos/{id}/abono:
     post:
@@ -1434,6 +1440,7 @@ components:
 
     CreditoInput:
       type: object
+      description: Para tipo nosdebe, máximo 10 productos y servicios por registro; la línea automática de IVA no cuenta.
       properties:
         tipo:
           type: string

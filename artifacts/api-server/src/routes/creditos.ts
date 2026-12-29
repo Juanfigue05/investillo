@@ -68,6 +68,38 @@ type CreditoServicioInput = {
   trabajadores?: { id: number; nombre: string; valor?: number }[];
 };
 
+function contarItemsNosDebe(
+  lineas: CreditoLineaInput[],
+  manoObra?: CreditoManoObraInput | null,
+  servicios?: CreditoServicioInput[],
+): number {
+  const nombresLineas = new Set<string>();
+  let cantidad = 0;
+  let ivaAutomaticoContado = false;
+  for (const linea of lineas) {
+    const nombre = linea.productoNombre?.trim().toLocaleLowerCase("es");
+    if (!nombre) continue;
+    if (nombre === "iva (19%)" && !ivaAutomaticoContado) {
+      ivaAutomaticoContado = true;
+      continue;
+    }
+    cantidad += 1;
+    nombresLineas.add(nombre);
+  }
+
+  const nombresServicios = [
+    ...(manoObra && Number(manoObra.valor) > 0
+      ? [manoObra.tipoServicio?.trim() || "Mano de Obra"]
+      : []),
+    ...(servicios ?? [])
+      .filter((servicio) => Number(servicio.valor) > 0)
+      .map((servicio) => servicio.tipo.trim()),
+  ].map((nombre) => nombre.toLocaleLowerCase("es"));
+  return cantidad + new Set(
+    nombresServicios.filter((nombre) => nombre && !nombresLineas.has(nombre)),
+  ).size;
+}
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 class SaldoCreditoCambiadoError extends Error {}
@@ -855,6 +887,15 @@ router.post("/", async (req, res) => {
     servicios?: CreditoServicioInput[];
   };
 
+  if (tipo === "nosdebe") {
+    if (!Array.isArray(lineas) || contarItemsNosDebe(lineas, manoObra, servicios) > 10) {
+      res.status(400).json({
+        error: "Cada registro de Nos Debe permite máximo 10 ítems, incluyendo productos y servicios. El IVA automático no cuenta.",
+      });
+      return;
+    }
+  }
+
   const abonoInicial = parseFloat(String(valorAbonado || 0));
   let abonoInicialId: number | undefined;
   const valorCreditoNum = parseFloat(String(valorCredito));
@@ -1144,6 +1185,25 @@ router.put("/:id", async (req, res) => {
       if (Array.isArray(lineas)) validarLineasEditadas(lineas, estadoPagos);
     }
     if (creditoActual.tipo === "nosdebe") {
+      if (
+        valorAbonado !== undefined &&
+        Number(valorAbonado) !== toNum(creditoActual.valorAbonado)
+      ) {
+        const abonoSolicitado = parseFloat(String(valorAbonado));
+        const totalSolicitado = valorCredito === undefined
+          ? toNum(creditoActual.valorCredito)
+          : parseFloat(String(valorCredito));
+        if (
+          Number.isFinite(abonoSolicitado) &&
+          Number.isFinite(totalSolicitado) &&
+          exceedsCurrencyAmount(abonoSolicitado, totalSolicitado)
+        ) {
+          throw new Error("Los pagos acumulados no pueden superar el valor del crédito.");
+        }
+        throw new Error(
+          "En Nos Debe solo se permite ajustar cantidad y valor de los productos ya registrados.",
+        );
+      }
       if (
         tipo !== undefined && tipo !== creditoActual.tipo ||
         concepto !== undefined && concepto !== creditoActual.concepto ||

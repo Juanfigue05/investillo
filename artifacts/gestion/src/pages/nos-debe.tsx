@@ -175,7 +175,11 @@ export default function NosDebePage() {
   const eliminarAbonoMutation = useEliminarAbonoCredito();
   const editarAbonoMutation = useEditarAbonoCredito();
 
-  const addLinea = () =>
+  const itemsEnRegistro =
+    lineas.filter((linea) => linea.productoNombre.trim() && linea.productoNombre !== IVA_NOMBRE).length +
+    Number(manoObra.activo);
+  const addLinea = () => {
+    if (itemsEnRegistro >= 10) return;
     setLineas((prev) => [
       ...prev,
       {
@@ -187,7 +191,9 @@ export default function NosDebePage() {
         precioCompra: "0",
       },
     ]);
-  const addProductoExterno = () =>
+  };
+  const addProductoExterno = () => {
+    if (itemsEnRegistro >= 10) return;
     setLineas((prev) => [
       ...prev,
       {
@@ -200,15 +206,44 @@ export default function NosDebePage() {
         precioCompra: "0",
       },
     ]);
+  };
   const removeLinea = (id: number) => {
     if (lineas.length > 1) setLineas((prev) => prev.filter((l) => l.id !== id));
   };
-  const updateLinea = (id: number, field: keyof LineaInput, value: string) =>
+  const updateLinea = (id: number, field: keyof LineaInput, value: string) => {
+    const linea = lineas.find((actual) => actual.id === id);
+    if (
+      field === "productoNombre" &&
+      !linea?.productoNombre.trim() &&
+      value.trim() &&
+      itemsEnRegistro >= 10
+    ) {
+      toast({
+        title: "Límite de ítems alcanzado",
+        description: "Cada registro de Nos Debe permite máximo 10 productos y servicios.",
+        variant: "destructive",
+      });
+      return;
+    }
     setLineas((prev) =>
       prev.map((l) => (l.id === id ? { ...l, [field]: value } : l)),
     );
+  };
 
   const handleProductoSelect = (lineaId: number, prodId: string) => {
+    const linea = lineas.find((actual) => actual.id === lineaId);
+    if (
+      prodId &&
+      !linea?.productoNombre.trim() &&
+      itemsEnRegistro >= 10
+    ) {
+      toast({
+        title: "Límite de ítems alcanzado",
+        description: "Cada registro de Nos Debe permite máximo 10 productos y servicios.",
+        variant: "destructive",
+      });
+      return;
+    }
     if (prodId === SPECIAL_EXTERNO) {
       setLineas((prev) => prev.map((l) => l.id === lineaId ? {
         ...l, productoId: undefined, productoCodigo: SPECIAL_EXTERNO, productoNombre: "", marca: "X", stockActual: null, stockMinimo: null,
@@ -392,6 +427,8 @@ export default function NosDebePage() {
       errors.push("Selecciona los trabajadores para la mano de obra");
     if (editingId && manoObra.activo && manoObraValor <= 0)
       errors.push("La mano de obra existente debe conservar un valor mayor a cero");
+    if (!editingId && itemsEnRegistro > 10)
+      errors.push("Cada registro de Nos Debe permite máximo 10 productos y servicios");
     if (errors.length) {
       setFormErrors(errors);
       return;
@@ -1246,14 +1283,14 @@ export default function NosDebePage() {
                               }
                               placeholder="Buscar producto..."
                               recentKey="nos-debe-productos-recientes"
-                              disabled={!!editingId}
+                              disabled={!!editingId || (itemsEnRegistro >= 10 && !linea.productoNombre.trim())}
                             />
                             {linea.valorAbonado !== undefined && (
                               <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ${lineaPagada ? "bg-emerald-500/10 text-emerald-500" : tieneAbonosLinea ? "bg-amber-500/10 text-amber-500" : "bg-muted text-muted-foreground"}`}>
                                 {etiquetaPago}
                               </span>
                             )}
-                            {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} disabled={!!editingId} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none disabled:cursor-not-allowed disabled:opacity-70" />}
+                            {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} disabled={!!editingId || (itemsEnRegistro >= 10 && !linea.productoNombre.trim())} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none disabled:cursor-not-allowed disabled:opacity-70" />}
                             {linea.stockActual !== null &&
                               linea.stockActual !== undefined &&
                               (linea.stockActual === 0 ? (
@@ -1375,7 +1412,8 @@ export default function NosDebePage() {
                   <button
                     type="button"
                     onClick={addLinea}
-                    className="flex items-center gap-2 rounded-lg border border-primary/40 px-3 py-2 text-sm font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10"
+                    disabled={itemsEnRegistro >= 10}
+                    className="flex items-center gap-2 rounded-lg border border-primary/40 px-3 py-2 text-sm font-medium text-primary transition-colors hover:border-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Plus className="w-4 h-4" />
                     Agregar producto
@@ -1383,7 +1421,8 @@ export default function NosDebePage() {
                   <button
                     type="button"
                     onClick={addProductoExterno}
-                    className="flex items-center gap-2 rounded-lg border border-amber-500/40 px-3 py-2 text-sm font-medium text-amber-500 transition-colors hover:border-amber-400 hover:bg-amber-500/10"
+                    disabled={itemsEnRegistro >= 10}
+                    className="flex items-center gap-2 rounded-lg border border-amber-500/40 px-3 py-2 text-sm font-medium text-amber-500 transition-colors hover:border-amber-400 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Plus className="w-4 h-4" />
                     Producto externo
@@ -1394,12 +1433,16 @@ export default function NosDebePage() {
                       onClick={() =>
                         setManoObra((p) => ({ ...p, activo: true }))
                       }
-                      className="flex items-center gap-2 rounded-lg border border-yellow-500/40 px-3 py-2 text-sm font-medium text-yellow-500 transition-colors hover:border-yellow-400 hover:bg-yellow-500/10"
+                      disabled={itemsEnRegistro >= 10}
+                      className="flex items-center gap-2 rounded-lg border border-yellow-500/40 px-3 py-2 text-sm font-medium text-yellow-500 transition-colors hover:border-yellow-400 hover:bg-yellow-500/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Plus className="w-4 h-4" />
                       Mano de Obra
                     </button>
                   )}
+                  <span className="text-xs text-muted-foreground" aria-live="polite">
+                    {itemsEnRegistro}/10 ítems (productos y servicios)
+                  </span>
                 </div>}
               </div>
 

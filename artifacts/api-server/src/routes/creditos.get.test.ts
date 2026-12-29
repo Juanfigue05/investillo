@@ -112,6 +112,57 @@ describe("GET /api/creditos", () => {
 });
 
 describe("PUT /api/creditos/:id en Nos Debe", () => {
+  it("permite 10 ítems y rechaza el undécimo al contar servicios", async () => {
+    const lineas = Array.from({ length: 10 }, (_, index) => ({
+      productoNombre: `Producto límite ${index} ${Date.now()}`,
+      cantidad: 1,
+      precioVenta: 1,
+      precioCompra: 0,
+    }));
+    const basePayload = {
+      tipo: "nosdebe",
+      fechaFactura: new Date().toISOString().slice(0, 10),
+      nombreCliente: `Cliente límite ${Date.now()}`,
+      valorCredito: 10,
+      lineas,
+    };
+
+    const alLimite = await request(app)
+      .post("/api/creditos")
+      .send(basePayload);
+    expect(alLimite.status).toBe(201);
+    creditosCreados.push(alLimite.body.id as number);
+
+    const excedido = await request(app)
+      .post("/api/creditos")
+      .send({
+        ...basePayload,
+        manoObra: { valor: 1 },
+      });
+    expect(excedido.status).toBe(400);
+    expect(excedido.body.error).toMatch(/máximo 10 ítems/i);
+
+    const creditoRegularSinLimite = await request(app)
+      .post("/api/creditos")
+      .send({
+        ...basePayload,
+        tipo: "credito",
+        concepto: `Crédito sin límite ${Date.now()}`,
+        valorCredito: 11,
+        lineas: [
+          ...lineas,
+          {
+            productoNombre: "Producto 11",
+            cantidad: 1,
+            precioVenta: 1,
+            precioCompra: 0,
+          },
+        ],
+      });
+    expect(creditoRegularSinLimite.status).toBe(201);
+    creditosCreados.push(creditoRegularSinLimite.body.id as number);
+  });
+
   it("rechaza agregar una línea y permite actualizar las líneas existentes", async () => {
     const creado = await request(app)
       .post("/api/creditos")
@@ -983,11 +1034,11 @@ describe("GET /api/creditos/:id", () => {
 
     const lineasEditadas = nosDebeA.lineas.map((linea, index) => ({
       ...linea,
-      ...(index === 1 ? { productoNombre: `${linea.productoNombre} actualizado` } : {}),
+      ...(index === 1 ? { precioVenta: 101 } : {}),
     }));
     const edicion = await request(app)
       .put(`/api/creditos/${nosDebeA.id}`)
-      .send({ lineas: lineasEditadas });
+      .send({ valorCredito: 201, lineas: lineasEditadas });
 
     expect(edicion.status).toBe(200);
     expect(await leerOrden()).toEqual([nosDebeB.ventaId, nosDebeA.ventaId]);
