@@ -72,6 +72,13 @@ interface LlegadaForm {
   fechaLlegada: string;
 }
 
+interface CorreccionLoteForm {
+  cantidadLocal: string;
+  cantidadBodega: string;
+  precioCompra: string;
+  precioVenta: string;
+}
+
 interface PrecioConfirmModal {
   compra: any;
   form: LlegadaForm;
@@ -530,6 +537,13 @@ export default function Compras() {
     >
   >({});
   const [procesandoLote, setProcesandoLote] = useState(false);
+  const [llegadasSeleccionadas, setLlegadasSeleccionadas] = useState<number[]>([]);
+  const [correccionLoteOpen, setCorreccionLoteOpen] = useState(false);
+  const [correccionLoteProveedor, setCorreccionLoteProveedor] = useState("");
+  const [correccionLoteDatos, setCorreccionLoteDatos] = useState<
+    Record<number, CorreccionLoteForm>
+  >({});
+  const [guardandoCorreccionLote, setGuardandoCorreccionLote] = useState(false);
   const [editandoLlegadaId, setEditandoLlegadaId] = useState<number | null>(
     null,
   );
@@ -548,6 +562,13 @@ export default function Compras() {
 
   useEffect(() => {
     setSeleccionadas((actuales) => actuales.filter((id) => pendientes.some((compra: any) => compra.id === id)));
+  }, [compras]);
+  useEffect(() => {
+    setLlegadasSeleccionadas((actuales) =>
+      actuales.filter((id) =>
+        compras?.some((compra) => compra.id === id && compra.estado === "llegado"),
+      ),
+    );
   }, [compras]);
 
   const openLlegada = (compra: any) => {
@@ -777,6 +798,106 @@ export default function Compras() {
 
   const pendientes = compras?.filter((c) => c.estado === "pendiente") || [];
   const llegados = compras?.filter((c) => c.estado === "llegado") || [];
+  const abrirCorreccionLote = () => {
+    const seleccionadas = llegados.filter((compra: any) =>
+      llegadasSeleccionadas.includes(compra.id),
+    );
+    if (!seleccionadas.length) return;
+    setCorreccionLoteProveedor(seleccionadas[0].proveedor || "");
+    setCorreccionLoteDatos(Object.fromEntries(seleccionadas.map((compra: any) => [
+      compra.id,
+      {
+        cantidadLocal: String(compra.cantidadLocalRecibida ?? compra.cantidadRecibida ?? 0),
+        cantidadBodega: String(compra.cantidadBodegaRecibida ?? 0),
+        precioCompra: String(compra.precioCompraRegistrado ?? 0),
+        precioVenta: String(compra.precioVentaRegistrado ?? 0),
+      },
+    ])));
+    setCorreccionLoteOpen(true);
+  };
+  const guardarCorreccionLote = async () => {
+    const items = llegados
+      .filter((compra: any) => llegadasSeleccionadas.includes(compra.id))
+      .map((compra: any) => {
+        const datos = correccionLoteDatos[compra.id];
+        const cantidadLocal = parseNumberCO(datos?.cantidadLocal ?? "");
+        const cantidadBodega = parseNumberCO(datos?.cantidadBodega ?? "");
+        return {
+          id: compra.id,
+          cantidadLocal,
+          cantidadBodega,
+          cantidadRecibida: cantidadLocal + cantidadBodega,
+          precioCompraRegistrado: parseNumberCO(datos?.precioCompra ?? ""),
+          precioVentaRegistrado: parseNumberCO(datos?.precioVenta ?? ""),
+        };
+      });
+    if (items.length > 100) {
+      toast({
+        title: "Demasiadas compras",
+        description: "Corrige máximo 100 llegadas por lote.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (
+      !items.length ||
+      items.some((item) =>
+        !Number.isFinite(item.cantidadRecibida) ||
+        item.cantidadRecibida <= 0 ||
+        item.cantidadLocal < 0 ||
+        item.cantidadBodega < 0 ||
+        !Number.isFinite(item.precioCompraRegistrado) ||
+        item.precioCompraRegistrado < 0 ||
+        !Number.isFinite(item.precioVentaRegistrado) ||
+        item.precioVentaRegistrado < 0
+      )
+    ) {
+      toast({
+        title: "Datos inválidos",
+        description: "Revisa las cantidades y precios; cada llegada debe tener una cantidad mayor que cero.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setGuardandoCorreccionLote(true);
+    try {
+      const response = await fetch(`${API}/compras/lote-llegada/corregir`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Operation-Id": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          proveedor: correccionLoteProveedor,
+          items,
+        }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.error || `Error del servidor (${response.status})`);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/compras"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/inventario"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/historial-precios"] }),
+      ]);
+      setCorreccionLoteOpen(false);
+      setLlegadasSeleccionadas([]);
+      toast({
+        title: "Llegadas corregidas",
+        description: `Se actualizaron ${items.length} compras en una sola operación.`,
+      });
+    } catch (error) {
+      toast({
+        title: "No se pudo corregir el lote",
+        description: error instanceof Error ? error.message : String(error),
+        variant: "destructive",
+      });
+    } finally {
+      setGuardandoCorreccionLote(false);
+    }
+  };
   const totalCompraLote = seleccionadas.reduce((total, id) => {
     const datos = loteDatos[id];
     if (!datos) return total;
@@ -1299,6 +1420,120 @@ export default function Compras() {
             </button>
           </div>
         </div>
+
+        {correccionLoteOpen && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
+            <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-foreground">Corregir llegada por lote</h3>
+                  <p className="text-sm text-muted-foreground">
+                    La fecha original se conserva. El proveedor se aplicará a todas las compras seleccionadas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCorreccionLoteOpen(false)}
+                  disabled={guardandoCorreccionLote}
+                  aria-label="Cerrar corrección por lote"
+                  className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <label className="block text-xs font-medium text-muted-foreground">
+                Proveedor (aplica a todos)
+                <input
+                  value={correccionLoteProveedor}
+                  onChange={(event) => setCorreccionLoteProveedor(event.target.value)}
+                  disabled={guardandoCorreccionLote}
+                  className="mt-1 w-full bg-background border border-border px-3 py-2 rounded-lg text-sm text-foreground"
+                />
+              </label>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {llegadasSeleccionadas.map((id) => {
+                  const compra = llegados.find((item: any) => item.id === id);
+                  const datos = correccionLoteDatos[id];
+                  if (!compra || !datos) return null;
+                  return (
+                    <div key={id} className="rounded-xl border border-border bg-background p-3 space-y-3">
+                      <div className="flex justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">{compra.productoNombre}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Llegada: {compra.fechaLlegada || "—"} · {compra.productoCodigo || "Sin código"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Quitar ${compra.productoNombre} de la corrección por lote`}
+                          disabled={guardandoCorreccionLote}
+                          onClick={() => {
+                            setLlegadasSeleccionadas((actuales) => actuales.filter((itemId) => itemId !== id));
+                            setCorreccionLoteDatos((actuales) => {
+                              const siguiente = { ...actuales };
+                              delete siguiente[id];
+                              return siguiente;
+                            });
+                          }}
+                          className="text-muted-foreground hover:text-destructive disabled:opacity-50"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Cantidad recibida: {parseNumberCO(datos.cantidadLocal || "0") + parseNumberCO(datos.cantidadBodega || "0")}
+                      </p>
+                      <div className="grid grid-cols-2 gap-3">
+                        {([
+                          ["cantidadLocal", "A Local"],
+                          ["cantidadBodega", "A Bodega"],
+                          ["precioCompra", "Precio de compra"],
+                          ["precioVenta", "Precio de venta (sin IVA)"],
+                        ] as const).map(([field, label]) => (
+                          <label key={field} className="text-xs font-medium text-muted-foreground">
+                            {label}
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={datos[field]}
+                              disabled={guardandoCorreccionLote}
+                              onChange={(event) =>
+                                setCorreccionLoteDatos((actuales) => ({
+                                  ...actuales,
+                                  [id]: { ...actuales[id], [field]: event.target.value },
+                                }))
+                              }
+                              className="mt-1 w-full bg-card border border-border px-2 py-2 rounded-lg text-sm text-foreground"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => setCorreccionLoteOpen(false)}
+                  disabled={guardandoCorreccionLote}
+                  className="px-4 py-2 rounded-lg bg-muted text-foreground text-sm disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void guardarCorreccionLote()}
+                  disabled={guardandoCorreccionLote || llegadasSeleccionadas.length === 0}
+                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50"
+                >
+                  {guardandoCorreccionLote ? "Guardando..." : `Guardar ${llegadasSeleccionadas.length} correcciones`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {editandoLlegadaId !== null && (
           <div
@@ -2033,6 +2268,17 @@ export default function Compras() {
                       ))}
                   </select>
                 </div>
+                {llegadasSeleccionadas.length > 0 && (
+                  <div className="no-print mb-3">
+                    <button
+                      type="button"
+                      onClick={abrirCorreccionLote}
+                      className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/15"
+                    >
+                      Corregir llegada seleccionada ({llegadasSeleccionadas.length})
+                    </button>
+                  </div>
+                )}
                 {agruparPorAnioMes(llegadosFiltrados).map(({ anio, meses }) => {
                   const totalAnio = meses.reduce(
                     (s, [, items]) =>
@@ -2231,6 +2477,19 @@ export default function Compras() {
                                             </td>
                                             <td className="px-4 py-3 no-print">
                                               <div className="flex gap-1 justify-end">
+                                                <input
+                                                  type="checkbox"
+                                                  checked={llegadasSeleccionadas.includes(compra.id)}
+                                                  onChange={(event) =>
+                                                    setLlegadasSeleccionadas((actuales) =>
+                                                      event.target.checked
+                                                        ? [...actuales, compra.id]
+                                                        : actuales.filter((id) => id !== compra.id),
+                                                    )
+                                                  }
+                                                  aria-label={`Seleccionar ${compra.productoNombre} para corregir llegada por lote`}
+                                                  className="mx-1 accent-primary"
+                                                />
                                                 <button
                                                   onClick={() => {
                                                     setEditandoLlegadaId(

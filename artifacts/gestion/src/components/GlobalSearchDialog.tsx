@@ -11,14 +11,9 @@ import {
 import {
   crearRegistrosBusquedaGlobal,
   filtrarBusquedaGlobal,
+  type DatosBusquedaGlobal,
   type RegistroBusquedaGlobal,
 } from "@/lib/busqueda-global";
-
-type DatosRegistros = {
-  creditos: unknown[];
-  clientes: unknown[];
-  trabajadores: unknown[];
-};
 
 const API = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/\/$/, "");
 
@@ -36,7 +31,7 @@ async function obtenerLista(endpoint: string): Promise<unknown[]> {
 
 export function GlobalSearchDialog() {
   const [, setLocation] = useLocation();
-  const datosRef = useRef<DatosRegistros | null>(null);
+  const datosRef = useRef<DatosBusquedaGlobal | null>(null);
   const [open, setOpen] = useState(false);
   const [consulta, setConsulta] = useState("");
   const [resultados, setResultados] = useState<RegistroBusquedaGlobal[]>([]);
@@ -64,7 +59,19 @@ export function GlobalSearchDialog() {
         ]);
         datosRef.current = { creditos, clientes, trabajadores };
       }
-      const registros = crearRegistrosBusquedaGlobal(datosRef.current);
+      const datosBase = datosRef.current;
+      if (!datosBase) {
+        throw new Error("No se pudieron cargar los datos de búsqueda.");
+      }
+      const [ventas, compras] = await Promise.all([
+        obtenerLista(`/ventas?producto=${encodeURIComponent(termino)}`),
+        obtenerLista(`/compras?producto=${encodeURIComponent(termino)}`),
+      ]);
+      const registros = crearRegistrosBusquedaGlobal({
+        ...datosBase,
+        ventas,
+        compras,
+      });
       setResultados(filtrarBusquedaGlobal(registros, termino));
       setBusquedaRealizada(true);
     } catch (error) {
@@ -102,7 +109,7 @@ export function GlobalSearchDialog() {
           <DialogHeader>
             <DialogTitle>Búsqueda global</DialogTitle>
             <DialogDescription>
-              Busca una factura, placa, cliente o trabajador y revisa sus registros relacionados.
+              Busca una factura, placa, cliente, trabajador o producto y revisa sus registros relacionados.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -117,7 +124,7 @@ export function GlobalSearchDialog() {
               type="search"
               value={consulta}
               onChange={(event) => setConsulta(event.target.value)}
-              placeholder="Factura, placa, cliente o trabajador..."
+              placeholder="Factura, placa, cliente, trabajador o producto..."
               className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary"
             />
             <button

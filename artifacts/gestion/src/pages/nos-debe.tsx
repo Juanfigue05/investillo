@@ -77,6 +77,7 @@ interface ManoObraState {
   fijados: Record<number, number>; // ← nuevo
   marca: string;
   lineaId?: number;
+  servicioId?: number;
   valorAbonado?: number;
 }
 
@@ -336,6 +337,7 @@ export default function NosDebePage() {
             fijados: Object.fromEntries((c.manoObra?.trabajadores || []).map((t: any) => [t.id, t.valor])),
             marca: moLine.productoMarca || "",
             lineaId: moLine.id,
+            servicioId: c.manoObra?.id,
             valorAbonado: moLine.valorAbonado,
           }
         : { ...emptyManoObra },
@@ -388,6 +390,8 @@ export default function NosDebePage() {
       !manoObra.lineaId
     )
       errors.push("Selecciona los trabajadores para la mano de obra");
+    if (editingId && manoObra.activo && manoObraValor <= 0)
+      errors.push("La mano de obra existente debe conservar un valor mayor a cero");
     if (errors.length) {
       setFormErrors(errors);
       return;
@@ -507,27 +511,38 @@ export default function NosDebePage() {
         : {}),
       lineas: payloadLineas,
       // El servidor crea/actualiza/revierte la distribución de trabajadores de forma atómica
-      manoObra:
-        manoObra.activo && manoObraValor > 0
+      ...(editingId
+        ? (manoObra.activo
           ? {
-              valor: manoObraValor,
-              ...(manoObra.trabajadores.length > 0
-                ? {
-                    trabajadores: calcularDistribucion(
-                      manoObraValor,
-                      manoObra.trabajadores,
-                      manoObra.fijados,
-                    ).map((d) => ({
-                      id: d.trabajadorId,
-                      nombre:
-                        trabajadores?.find((w) => w.id === d.trabajadorId)
-                          ?.nombre || `Trabajador ${d.trabajadorId}`,
-                      valor: d.valor,
-                    })),
-                  }
-                : { valor: 0 }),
+              manoObra: {
+                id: manoObra.servicioId,
+                valor: manoObraValor,
+              },
             }
-          : { valor: 0 },
+          : {})
+        : {
+            manoObra:
+              manoObra.activo && manoObraValor > 0
+                ? {
+                    valor: manoObraValor,
+                    ...(manoObra.trabajadores.length > 0
+                      ? {
+                          trabajadores: calcularDistribucion(
+                            manoObraValor,
+                            manoObra.trabajadores,
+                            manoObra.fijados,
+                          ).map((d) => ({
+                            id: d.trabajadorId,
+                            nombre:
+                              trabajadores?.find((w) => w.id === d.trabajadorId)
+                                ?.nombre || `Trabajador ${d.trabajadorId}`,
+                            valor: d.valor,
+                          })),
+                        }
+                      : { valor: 0 }),
+                  }
+                : { valor: 0 },
+          }),
     };
     const { valorAbonado: _valorAbonado, ...dataEdicion } = data;
 
@@ -1086,6 +1101,7 @@ export default function NosDebePage() {
                     placeholder="Nombre del cliente (selecciona o escribe)"
                     allowCustom
                     recentKey="clientes-recientes"
+                    disabled={!!editingId}
                   />
                   {clientes && clientes.length > 0 && (
                     <p className="text-xs text-muted-foreground mt-1">
@@ -1101,6 +1117,7 @@ export default function NosDebePage() {
                   <input
                     type="date"
                     value={form.fechaFactura}
+                    disabled={!!editingId}
                     onChange={(e) =>
                       setForm({ ...form, fechaFactura: e.target.value })
                     }
@@ -1115,6 +1132,7 @@ export default function NosDebePage() {
                     type="text"
                     placeholder="(310) 420 1761"
                     value={form.telefonoCliente}
+                    disabled={!!editingId}
                     onChange={(e) =>
                       setForm({
                         ...form,
@@ -1139,6 +1157,7 @@ export default function NosDebePage() {
                         <input
                           type="text"
                           value={form.placaVehiculo}
+                          disabled={!!editingId}
                           list="vehiculos-nd-list"
                           onChange={(e) =>
                             setForm({ ...form, placaVehiculo: e.target.value })
@@ -1227,13 +1246,14 @@ export default function NosDebePage() {
                               }
                               placeholder="Buscar producto..."
                               recentKey="nos-debe-productos-recientes"
+                              disabled={!!editingId}
                             />
                             {linea.valorAbonado !== undefined && (
                               <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-medium ${lineaPagada ? "bg-emerald-500/10 text-emerald-500" : tieneAbonosLinea ? "bg-amber-500/10 text-amber-500" : "bg-muted text-muted-foreground"}`}>
                                 {etiquetaPago}
                               </span>
                             )}
-                            {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none" />}
+                            {linea.productoCodigo === SPECIAL_EXTERNO && <input type="text" value={linea.productoNombre} disabled={!!editingId} onChange={(e) => updateLinea(linea.id, "productoNombre", e.target.value)} placeholder="Nombre del producto externo" className="w-full mt-1 bg-background border border-amber-500/50 px-3 py-1.5 rounded-lg text-xs focus:ring-1 focus:ring-amber-500 outline-none disabled:cursor-not-allowed disabled:opacity-70" />}
                             {linea.stockActual !== null &&
                               linea.stockActual !== undefined &&
                               (linea.stockActual === 0 ? (
@@ -1270,6 +1290,7 @@ export default function NosDebePage() {
                               inputMode="decimal"
                               min="0"
                               value={linea.precioCompra}
+                              disabled={!!editingId}
                               onChange={(e) =>
                                 updateLinea(
                                   linea.id,
@@ -1324,7 +1345,7 @@ export default function NosDebePage() {
                             <button
                               type="button"
                               onClick={() => removeLinea(linea.id)}
-                              disabled={lineas.length === 1}
+                              disabled={!!editingId || lineas.length === 1}
                               className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-30"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -1350,7 +1371,7 @@ export default function NosDebePage() {
                     </tfoot>
                   </table>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-3">
+                {!editingId && <div className="mt-2 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={addLinea}
@@ -1379,7 +1400,7 @@ export default function NosDebePage() {
                       Mano de Obra
                     </button>
                   )}
-                </div>
+                </div>}
               </div>
 
               {/* Mano de Obra */}
@@ -1392,6 +1413,7 @@ export default function NosDebePage() {
                     <button
                       type="button"
                       onClick={() => setManoObra({ ...emptyManoObra })}
+                      disabled={!!editingId}
                       className="p-1 text-muted-foreground hover:text-destructive"
                     >
                       <X className="w-4 h-4" />
@@ -1417,28 +1439,30 @@ export default function NosDebePage() {
                       <label className="block text-xs font-medium text-muted-foreground mb-1">
                         Trabajadores
                       </label>
-                      {editingId &&
-                        manoObra.marca &&
-                        manoObra.trabajadores.length === 0 && (
-                          <p className="text-xs text-muted-foreground mb-1">
-                            Asignada a: {manoObra.marca}
-                          </p>
-                        )}
-                      <div className="flex flex-wrap gap-2">
-                        <ManoObraSelector
-                          trabajadores={trabajadores || []}
-                          total={manoObraValor}
-                          seleccionados={manoObra.trabajadores}
-                          fijados={manoObra.fijados}
-                          onChangeSeleccionados={(ids) =>
-                            setManoObra((p) => ({ ...p, trabajadores: ids }))
-                          }
-                          onChangeFijados={(fijados) =>
-                            setManoObra((p) => ({ ...p, fijados }))
-                          }
-                          recentKey="trabajadores-recientes"
-                        />
-                      </div>
+                      {editingId ? (
+                        <p className="text-sm text-muted-foreground">
+                          {manoObra.trabajadores
+                            .map((id) => trabajadores?.find((trabajador) => trabajador.id === id)?.nombre)
+                            .filter(Boolean)
+                            .join(", ") || manoObra.marca || "Sin trabajador asignado"}
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          <ManoObraSelector
+                            trabajadores={trabajadores || []}
+                            total={manoObraValor}
+                            seleccionados={manoObra.trabajadores}
+                            fijados={manoObra.fijados}
+                            onChangeSeleccionados={(ids) =>
+                              setManoObra((p) => ({ ...p, trabajadores: ids }))
+                            }
+                            onChangeFijados={(fijados) =>
+                              setManoObra((p) => ({ ...p, fijados }))
+                            }
+                            recentKey="trabajadores-recientes"
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1507,14 +1531,14 @@ export default function NosDebePage() {
                     type="checkbox"
                     checked={aplicaIva}
                     onChange={(e) => setAplicaIva(e.target.checked)}
-                    disabled={!!(editingId && editingHasAbonos)}
+                    disabled={!!editingId}
                     className="w-4 h-4 accent-primary disabled:cursor-not-allowed"
                   />
                   Aplicar IVA (19%)
                 </label>
-                {editingId && editingHasAbonos && (
+                {editingId && (
                   <p className="text-xs text-amber-500">
-                    IVA no editable — el registro ya tiene pagos registrados
+                    El IVA no se puede modificar al editar el registro
                   </p>
                 )}
                 {aplicaIva && (
@@ -1537,6 +1561,7 @@ export default function NosDebePage() {
                   rows={2}
                   placeholder="Notas sobre el registro, condiciones especiales, etc."
                   value={form.descripcion}
+                  disabled={!!editingId}
                   onChange={(e) =>
                     setForm({ ...form, descripcion: e.target.value })
                   }

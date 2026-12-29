@@ -181,6 +181,12 @@ paths:
           schema:
             type: string
             format: date
+        - name: producto
+          in: query
+          required: false
+          description: Busca las ventas diarias de un producto por nombre o código
+          schema:
+            type: string
       responses:
         "200":
           description: Lista de ventas del dia
@@ -440,7 +446,14 @@ paths:
     get:
       operationId: getCompras
       tags: [compras]
-      summary: Obtener lista de compras pendientes
+      summary: Obtener compras o buscar llegadas por producto
+      parameters:
+        - name: producto
+          in: query
+          required: false
+          description: Busca compras recibidas por nombre o código de producto
+          schema:
+            type: string
       responses:
         "200":
           description: Lista de compras
@@ -559,6 +572,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MensajeRespuesta"
+
+  /compras/lote-llegada/corregir:
+    patch:
+      operationId: corregirLlegadaComprasLote
+      tags: [compras]
+      summary: Corregir cantidades, precios y proveedor de varias llegadas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CorregirLlegadaComprasLoteBody"
+      responses:
+        "200":
+          description: Llegadas corregidas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Compra"
+        "400":
+          description: Datos del lote no válidos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: No se puede corregir el lote sin afectar existencias o precios de forma insegura
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /compras/{id}/corregir:
     patch:
@@ -1845,6 +1891,46 @@ components:
           $ref: "#/components/schemas/PreciosInventario"
       required:
         - cantidadRecibida
+
+    CorregirLlegadaComprasLoteBody:
+      type: object
+      properties:
+        proveedor:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              cantidadRecibida:
+                type: number
+                exclusiveMinimum: 0
+              cantidadLocal:
+                type: number
+                minimum: 0
+              cantidadBodega:
+                type: number
+                minimum: 0
+              precioCompraRegistrado:
+                type: number
+                minimum: 0
+              precioVentaRegistrado:
+                type: number
+                minimum: 0
+            required:
+              - id
+              - cantidadRecibida
+              - cantidadLocal
+              - cantidadBodega
+              - precioCompraRegistrado
+              - precioVentaRegistrado
+      required:
+        - proveedor
+        - items
 
     PreciosInventario:
       type: object

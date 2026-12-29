@@ -78,6 +78,34 @@ afterEach(async () => {
 });
 
 describe("pagos antiguos en ventas diarias", () => {
+  it("busca ventas diarias por nombre o código de producto", async () => {
+    const referencia = `BUSQUEDA-PRODUCTO-${randomUUID()}`;
+    referencias.add(referencia);
+    await db.insert(ventasDiariasTable).values({
+      fecha: "2026-12-20",
+      referencia,
+      tipoLinea: "venta",
+      productoNombre: "Retén de motor",
+      productoCodigo: "FA-20",
+      cantidad: "2",
+      precioCompraUnidad: "8000",
+      precioVentaUnidad: "12000",
+      precioVentaTotal: "24000",
+    });
+
+    const response = await request(app).get("/api/ventas?producto=reten");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toHaveLength(1);
+    expect(response.body[0]).toMatchObject({
+      fecha: "2026-12-20",
+      productoNombre: "Retén de motor",
+      cantidad: 2,
+      precioVentaUnidad: 12000,
+      referencia,
+    });
+  });
+
   it("guarda abonos como crédito y registra la distribución de mano de obra", async () => {
     const operation = operationId();
     const referencia = `PAGO-ANTIGUO-${randomUUID()}`;

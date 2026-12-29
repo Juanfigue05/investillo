@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { comprasTable, eventosSincronizacionTable, historialPreciosTable, movimientosInventarioTable, productosTable, type PreciosInventarioCompra } from "@workspace/db/schema";
-import { eq, and, gte, inArray } from "drizzle-orm";
+import { eq, and, gte, inArray, desc, isNotNull, like, or, sql } from "drizzle-orm";
 import { operacionesSincronizadasTable } from "@workspace/db/schema";
 import { fechaHoyColombia, fechaColombia } from "../lib/fecha";
 import { parseNumeroColombia } from "@workspace/api-zod";
@@ -92,10 +92,10 @@ function mapCompra(
     proveedor: c.proveedor || null,
     precioCompraRegistrado: c.precioCompraRegistrado ? toNum(c.precioCompraRegistrado) : null,
     precioVentaRegistrado:
-      precioVentaSinIva != null
-        ? toNum(precioVentaSinIva)
-        : c.precioVentaRegistrado
-          ? toNum(c.precioVentaRegistrado)
+      c.precioVentaRegistrado !== null
+        ? toNum(c.precioVentaRegistrado)
+        : precioVentaSinIva != null
+          ? toNum(precioVentaSinIva)
           : null,
     tieneSnapshotPrecios: Boolean(
       c.preciosInventarioAntes && c.preciosInventarioAplicados,
@@ -364,14 +364,40 @@ async function restaurarPreciosCompra(
 }
 
 router.get("/", async (req, res) => {
-  const compras = await db
+  const producto = typeof req.query.producto === "string"
+    ? req.query.producto.trim()
+    : "";
+  const terminoNormalizado = producto.normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase();
+  const nombreNormalizado = sql`translate(lower(${comprasTable.productoNombre}), 'áéíóúüñ', 'aeiouun')`;
+  const codigoNormalizado = sql`translate(lower(${comprasTable.productoCodigo}), 'áéíóúüñ', 'aeiouun')`;
+  const consulta = db
     .select({
       compra: comprasTable,
       precioVentaSinIva: productosTable.precioVentaSinIva,
     })
     .from(comprasTable)
-    .leftJoin(productosTable, eq(comprasTable.productoId, productosTable.id))
-    .orderBy(comprasTable.estado, comprasTable.creadoEn);
+    .leftJoin(productosTable, eq(comprasTable.productoId, productosTable.id));
+  const compras = producto
+    ? producto.length < 2
+      ? null
+      : await consulta
+          .where(and(
+            eq(comprasTable.estado, "llegado"),
+            isNotNull(comprasTable.fechaLlegada),
+            or(
+              like(nombreNormalizado, `%${terminoNormalizado}%`),
+              like(codigoNormalizado, `%${terminoNormalizado}%`),
+            ),
+          ))
+          .orderBy(desc(comprasTable.fechaLlegada), desc(comprasTable.id))
+          .limit(100)
+    : await consulta.orderBy(comprasTable.estado, comprasTable.creadoEn);
+  if (compras === null) {
+    res.status(400).json({ error: "La búsqueda de producto debe tener al menos 2 caracteres." });
+    return;
+  }
   res.json(compras.map(({ compra, precioVentaSinIva }) => mapCompra(compra, precioVentaSinIva)));
 });
 
@@ -906,6 +932,231 @@ router.delete("/:id", async (req, res) => {
     });
   } catch (err) {
     res.status(errorStatus(err)).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+router.patch("/lote-llegada/corregir", async (req, res) => {
+  const { proveedor, items } = (req.body ?? {}) as {
+    proveedor?: unknown;
+    items?: Array<{
+      id: number;
+      cantidadRecibida: number;
+      cantidadLocal: number;
+      cantidadBodega: number;
+      precioCompraRegistrado: number;
+      precioVentaRegistrado: number;
+    }>;
+  };
+  if (
+    typeof proveedor !== "string" ||
+    !Array.isArray(items) ||
+    items.length === 0 ||
+    items.length > 100
+  ) {
+    res.status(400).json({ error: "El lote requiere proveedor e items válidos (máximo 100)." });
+    return;
+  }
+  if (
+    items.some((item) => !item || typeof item !== "object" || Array.isArray(item)) ||
+    items.some((item) =>
+      ![
+        "cantidadRecibida",
+        "cantidadLocal",
+        "cantidadBodega",
+        "precioCompraRegistrado",
+        "precioVentaRegistrado",
+      ].every((campo) => Object.prototype.hasOwnProperty.call(item, campo)),
+    )
+  ) {
+    res.status(400).json({ error: "Cada compra del lote debe incluir cantidades y precios." });
+    return;
+  }
+  const ids = items.map((item) => item?.id);
+  if (
+    ids.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+    new Set(ids).size !== ids.length
+  ) {
+    res.status(400).json({ error: "Las compras del lote deben tener identificadores únicos y válidos." });
+    return;
+  }
+  for (const item of items) {
+    const cantidadRecibida = parseNumeroColombia(item.cantidadRecibida);
+    const cantidadLocal = parseNumeroColombia(item.cantidadLocal);
+    const cantidadBodega = parseNumeroColombia(item.cantidadBodega);
+    const precioCompra = parseNumeroColombia(item.precioCompraRegistrado);
+    const precioVenta = parseNumeroColombia(item.precioVentaRegistrado);
+    if (
+      ![cantidadRecibida, cantidadLocal, cantidadBodega, precioCompra, precioVenta]
+        .every(Number.isFinite) ||
+      cantidadRecibida <= 0 ||
+      cantidadLocal < 0 ||
+      cantidadBodega < 0 ||
+      precioCompra < 0 ||
+      precioVenta < 0 ||
+      Math.abs(cantidadLocal + cantidadBodega - cantidadRecibida) > 0.0001
+    ) {
+      res.status(400).json({
+        error: `La cantidad y los precios de la compra ${item.id} no son válidos.`,
+      });
+      return;
+    }
+  }
+
+  const operationId = req.header("x-operation-id") ?? crypto.randomUUID();
+  try {
+    const resultado = await db.transaction(async (tx) => {
+      const yaInicial = await operacionYaProcesada(tx, operationId);
+      if (yaInicial) {
+        return { yaProcesado: true as const, recursoId: yaInicial.recursoId };
+      }
+
+      const compras = await tx
+        .select()
+        .from(comprasTable)
+        .where(inArray(comprasTable.id, ids))
+        .orderBy(comprasTable.id)
+        .for("update");
+      if (compras.length !== ids.length) {
+        const encontrados = new Set(compras.map((compra) => compra.id));
+        const faltante = ids.find((id) => !encontrados.has(id));
+        throw new CompraRouteError(`Compra ${faltante} no encontrada.`, 404);
+      }
+      if (compras.some((compra) => compra.estado !== "llegado")) {
+        throw new CompraRouteError(
+          "Solo se pueden corregir compras que ya estén marcadas como llegada.",
+          409,
+        );
+      }
+
+      const compraPorId = new Map(compras.map((compra) => [compra.id, compra]));
+      const itemsPorId = new Map(items.map((item) => [item.id, item]));
+      const comprasOrdenadas = [...compras].sort((a, b) =>
+        a.productoId - b.productoId ||
+        (a.fechaLlegada ?? "").localeCompare(b.fechaLlegada ?? "") ||
+        a.id - b.id,
+      );
+      for (const compra of comprasOrdenadas) {
+        const item = itemsPorId.get(compra.id)!;
+        const cantidadAnterior = toNum(compra.cantidadRecibida);
+        const cantidadLocalAnterior =
+          compra.cantidadLocalRecibida === null
+            ? cantidadAnterior
+            : toNum(compra.cantidadLocalRecibida);
+        const cantidadBodegaAnterior =
+          compra.cantidadBodegaRecibida === null
+            ? 0
+            : toNum(compra.cantidadBodegaRecibida);
+        const distribucionAnterior =
+          Math.abs(cantidadLocalAnterior + cantidadBodegaAnterior - cantidadAnterior) <= 0.0001
+            ? { local: cantidadLocalAnterior, bodega: cantidadBodegaAnterior }
+            : { local: cantidadAnterior, bodega: 0 };
+        await ajustarDistribucionPorCompra(
+          tx,
+          operationId,
+          compra.productoId,
+          item.cantidadLocal - distribucionAnterior.local,
+          item.cantidadBodega - distribucionAnterior.bodega,
+          "correccion_compra_lote",
+        );
+      }
+
+      for (const compra of comprasOrdenadas) {
+        const item = itemsPorId.get(compra.id)!;
+        const producto = await bloquearProducto(tx, compra.productoId);
+        if (!producto) {
+          throw new CompraRouteError(
+            `Producto ${compra.productoId} no encontrado para corregir la compra.`,
+            404,
+          );
+        }
+        const precioVenta = parseNumeroColombia(item.precioVentaRegistrado);
+        const precioVentaActual = toNum(producto.precioVentaSinIva);
+        const cambiarPrecioVenta = Math.abs(precioVenta - precioVentaActual) > 0.01;
+        const preciosAntes = leerPreciosInventario(producto);
+        const preciosAplicados = cambiarPrecioVenta
+          ? {
+              ...preciosAntes,
+              precioVentaSinIva: precioVenta,
+              precioVentaConIva: calcPrecioConIva(precioVenta),
+            }
+          : undefined;
+        if (preciosAplicados) {
+          await tx.update(productosTable).set({
+            precioVentaSinIva: String(preciosAplicados.precioVentaSinIva),
+            precioVentaConIva: String(preciosAplicados.precioVentaConIva),
+            actualizadoEn: new Date(),
+          }).where(eq(productosTable.id, producto.id));
+        }
+
+        const proveedorActualizado = proveedor.trim() || null;
+        const datosActualizacion: Partial<typeof comprasTable.$inferInsert> = {
+          cantidadRecibida: String(item.cantidadRecibida),
+          cantidadLocalRecibida: String(item.cantidadLocal),
+          cantidadBodegaRecibida: String(item.cantidadBodega),
+          precioCompraRegistrado: String(item.precioCompraRegistrado),
+          precioVentaRegistrado: String(item.precioVentaRegistrado),
+          proveedor: proveedorActualizado,
+          actualizadoEn: new Date(),
+        };
+        if (preciosAplicados) {
+          datosActualizacion.preciosInventarioAntes =
+            compra.preciosInventarioActualizados && compra.preciosInventarioAntes
+              ? compra.preciosInventarioAntes
+              : preciosAntes;
+          datosActualizacion.preciosInventarioAplicados = preciosAplicados;
+          datosActualizacion.preciosInventarioActualizados = true;
+        }
+        const [actualizada] = await tx.update(comprasTable)
+          .set(datosActualizacion)
+          .where(eq(comprasTable.id, compra.id))
+          .returning();
+        await tx.update(historialPreciosTable)
+          .set({
+            precioCompra: String(item.precioCompraRegistrado),
+            precioVenta: String(calcPrecioConIva(precioVenta)),
+            proveedor: proveedorActualizado,
+            ...(preciosAplicados ? { actualizoPrecioInventario: "si" } : {}),
+          })
+          .where(eq(historialPreciosTable.compraId, compra.id));
+        compraPorId.set(compra.id, actualizada);
+      }
+
+      if (!req.header("x-sync-apply")) {
+        await tx.insert(eventosSincronizacionTable).values({
+          operationId,
+          entidad: "compra_lote",
+          entidadId: operationId,
+          tipo: "corregir_lote",
+          metodo: "PATCH",
+          endpoint: "/compras/lote-llegada/corregir",
+          payload: req.body,
+          origen: "local",
+        });
+      }
+      await tx.insert(operacionesSincronizadasTable).values({
+        operationId,
+        tipo: "compra_lote",
+        recursoId: null,
+      }).onConflictDoNothing();
+      return {
+        yaProcesado: false as const,
+        compras: ids.map((id) => compraPorId.get(id)!),
+      };
+    });
+
+    if (resultado.yaProcesado) {
+      res.status(200).json({
+        ok: true,
+        yaProcesado: true,
+        recursoId: resultado.recursoId,
+      });
+      return;
+    }
+    res.json(resultado.compras.map((compra) => mapCompra(compra)));
+  } catch (error) {
+    res.status(errorStatus(error)).json({
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 });
 

@@ -42,6 +42,7 @@ export function SearchableSelect({
   camposDetalle = ["codigo", "marca", "referencia", "tipo", "adicional", "stock"],
   recentKey,
   compact = false,
+  disabled = false,
 }: {
   opciones: ProductoOpcion[];
   value: string;
@@ -51,6 +52,7 @@ export function SearchableSelect({
   camposDetalle?: CampoDetalle[];
   recentKey?: string;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busqueda, setBusqueda] = useState("");
@@ -151,6 +153,7 @@ export function SearchableSelect({
   };
 
   const handleToggle = () => {
+    if (disabled) return;
     if (!open && triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
       setDropdownRect(rect);
@@ -165,8 +168,9 @@ export function SearchableSelect({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         onClick={handleToggle}
-        className="w-full flex items-center justify-between bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none text-left"
+        className="w-full flex items-center justify-between bg-background border border-border px-3 py-2 rounded-lg text-sm focus:ring-1 focus:ring-primary outline-none text-left disabled:cursor-not-allowed disabled:opacity-70"
       >
         <span
           title={selected?.nombre}

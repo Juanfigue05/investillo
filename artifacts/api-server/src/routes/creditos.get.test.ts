@@ -1,7 +1,9 @@
 import "../lib/solo-base-de-pruebas";
 import { afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
-import { pool } from "@workspace/db";
+import { db, pool } from "@workspace/db";
+import { distribucionesTable, manoObraTable, trabajadoresTable } from "@workspace/db/schema";
+import { eq } from "drizzle-orm";
 import app from "../app";
 import {
   claveBloqueoGlobalOrdenVentas,
@@ -10,6 +12,7 @@ import {
 
 const creditosCreados: number[] = [];
 const clientesCreados: number[] = [];
+const trabajadoresCreados: number[] = [];
 const operacionesCreadas: string[] = [];
 
 afterEach(async () => {
@@ -18,6 +21,9 @@ afterEach(async () => {
   }
   for (const id of clientesCreados.splice(0)) {
     await request(app).delete(`/api/clientes/${id}`);
+  }
+  for (const id of trabajadoresCreados.splice(0)) {
+    await db.delete(trabajadoresTable).where(eq(trabajadoresTable.id, id));
   }
   for (const operationId of operacionesCreadas.splice(0)) {
     await pool.query("DELETE FROM eventos_sincronizacion WHERE operation_id = $1", [operationId]);
@@ -102,6 +108,153 @@ describe("GET /api/creditos", () => {
         ]),
       ),
     );
+  });
+});
+
+describe("PUT /api/creditos/:id en Nos Debe", () => {
+  it("rechaza agregar una línea y permite actualizar las líneas existentes", async () => {
+    const creado = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "nosdebe",
+        fechaFactura: new Date().toISOString().slice(0, 10),
+        nombreCliente: `Cliente Test Edición ${Date.now()}`,
+        valorCredito: 20,
+        lineas: [{
+          productoNombre: "Producto existente",
+          productoCodigo: "EXISTENTE",
+          cantidad: 2,
+          precioVenta: 10,
+          precioCompra: 4,
+        }],
+      });
+
+    expect(creado.status).toBe(201);
+    creditosCreados.push(creado.body.id as number);
+    const lineaExistente = creado.body.lineas[0];
+    const basePayload = {
+      tipo: "nosdebe",
+      fechaFactura: creado.body.fechaFactura,
+      nombreCliente: creado.body.nombreCliente,
+      valorCredito: 30,
+      lineas: [{
+        id: lineaExistente.id,
+        productoId: lineaExistente.productoId,
+        productoNombre: lineaExistente.productoNombre,
+        productoCodigo: lineaExistente.productoCodigo,
+        productoMarca: lineaExistente.productoMarca,
+        cantidad: 2,
+        precioVenta: 15,
+        precioCompra: lineaExistente.precioCompra,
+        valorAbonado: lineaExistente.valorAbonado,
+      }],
+    };
+
+    const agregado = await request(app)
+      .put(`/api/creditos/${creado.body.id}`)
+      .send({
+        ...basePayload,
+        valorCredito: 40,
+        lineas: [
+          ...basePayload.lineas,
+          {
+            productoNombre: "Producto nuevo no permitido",
+            cantidad: 1,
+            precioVenta: 10,
+            precioCompra: 0,
+          },
+        ],
+      });
+    expect(agregado.status).toBe(400);
+    expect(agregado.body.error).toMatch(/solo se permite ajustar cantidad y valor/i);
+
+    const actualizado = await request(app)
+      .put(`/api/creditos/${creado.body.id}`)
+      .send(basePayload);
+    expect(actualizado.status).toBe(200);
+    expect(actualizado.body.valorCredito).toBe(30);
+    expect(actualizado.body.lineas).toMatchObject([
+      { id: lineaExistente.id, cantidad: 2, precioVenta: 15 },
+    ]);
+  });
+
+  it("recalcula proporcionalmente los trabajadores al editar el valor de mano de obra", async () => {
+    const [trabajadorUno, trabajadorDos] = await db.insert(trabajadoresTable).values([
+      { nombre: `Trabajador Nos Debe Uno ${Date.now()}` },
+      { nombre: `Trabajador Nos Debe Dos ${Date.now()}` },
+    ]).returning({ id: trabajadoresTable.id });
+    trabajadoresCreados.push(trabajadorUno.id, trabajadorDos.id);
+    const creado = await request(app)
+      .post("/api/creditos")
+      .send({
+        tipo: "nosdebe",
+        fechaFactura: new Date().toISOString().slice(0, 10),
+        nombreCliente: `Cliente Mano Obra ${Date.now()}`,
+        valorCredito: 100,
+        lineas: [{
+          productoNombre: "Mano de Obra",
+          cantidad: 1,
+          precioVenta: 100,
+          precioCompra: 0,
+        }],
+        manoObra: {
+          valor: 100,
+          trabajadores: [
+            { id: trabajadorUno.id, valor: 75 },
+            { id: trabajadorDos.id, valor: 25 },
+          ],
+        },
+      });
+
+    expect(creado.status).toBe(201);
+    creditosCreados.push(creado.body.id as number);
+    const servicioCreado = await db.select()
+      .from(manoObraTable)
+      .where(eq(manoObraTable.creditoId, creado.body.id));
+    const creditoList = await request(app).get("/api/creditos?tipo=nosdebe");
+    const credito = creditoList.body.find((item: { id: number }) => item.id === creado.body.id);
+    expect(credito.manoObra.id).toBe(servicioCreado[0]?.id);
+
+    const linea = creado.body.lineas[0];
+    const actualizado = await request(app)
+      .put(`/api/creditos/${creado.body.id}`)
+      .send({
+        tipo: "nosdebe",
+        fechaFactura: creado.body.fechaFactura,
+        nombreCliente: creado.body.nombreCliente,
+        valorCredito: 200,
+        lineas: [{
+          id: linea.id,
+          productoId: linea.productoId,
+          productoNombre: linea.productoNombre,
+          productoCodigo: linea.productoCodigo,
+          productoMarca: linea.productoMarca,
+          cantidad: linea.cantidad,
+          precioVenta: 200,
+          precioCompra: linea.precioCompra,
+          valorAbonado: linea.valorAbonado,
+        }],
+        manoObra: {
+          id: servicioCreado[0]?.id,
+          valor: 200,
+        },
+      });
+
+    expect(actualizado.status).toBe(200);
+    const distribuciones = await db.select({
+      trabajadorId: distribucionesTable.trabajadorId,
+      valor: distribucionesTable.valor,
+    }).from(distribucionesTable)
+      .where(eq(distribucionesTable.manoObraId, servicioCreado[0]!.id));
+    expect(Object.fromEntries(
+      distribuciones.map((distribucion) => [
+        distribucion.trabajadorId,
+        Number(distribucion.valor),
+      ]),
+    )).toEqual({
+      [trabajadorUno.id]: 150,
+      [trabajadorDos.id]: 50,
+    });
   });
 });
 

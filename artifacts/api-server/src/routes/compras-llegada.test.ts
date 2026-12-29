@@ -172,6 +172,130 @@ async function olvidarRespuestaGuardada(operation: string): Promise<void> {
 }
 
 describe("llegada de compras", () => {
+  it("busca llegadas de compras por producto sin incluir pedidos pendientes", async () => {
+    const productoId = await crearProducto();
+    const compraLlegada = await crearCompra(productoId, "llegado");
+    const compraPendiente = await crearCompra(productoId);
+    await db.update(comprasTable)
+      .set({
+        fechaLlegada: "2026-12-20",
+        precioCompraRegistrado: "125",
+        proveedor: "Proveedor búsqueda",
+      })
+      .where(eq(comprasTable.id, compraLlegada));
+
+    const response = await request(app)
+      .get(`/api/compras?producto=${encodeURIComponent(`COD-${productoId}`)}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.map((item: { id: number }) => item.id)).toEqual([compraLlegada]);
+    expect(response.body[0]).toMatchObject({
+      fechaLlegada: "2026-12-20",
+      cantidadRecibida: 2,
+      precioCompraRegistrado: 125,
+      proveedor: "Proveedor búsqueda",
+    });
+    expect(compraPendiente).not.toBe(compraLlegada);
+  });
+
+  it("corrige llegadas seleccionadas en una sola operación", async () => {
+    const operation = operationId();
+    const productoId = await crearProducto();
+    const compraId = await crearCompra(productoId, "llegado");
+    const [historialId] = await db.insert(historialPreciosTable).values({
+      productoId,
+      productoNombre: `Producto ${productoId}`,
+      productoCodigo: `COD-${productoId}`,
+      precioCompra: "100",
+      precioVenta: "238",
+      fecha: "2026-12-20",
+      compraId,
+      proveedor: "Proveedor anterior",
+    }).returning({ id: historialPreciosTable.id });
+
+    const response = await request(app)
+      .patch("/api/compras/lote-llegada/corregir")
+      .set("X-Operation-Id", operation)
+      .send({
+        proveedor: "Proveedor corregido",
+        items: [{
+          id: compraId,
+          cantidadRecibida: 4,
+          cantidadLocal: 3,
+          cantidadBodega: 1,
+          precioCompraRegistrado: 125,
+          precioVentaRegistrado: 300,
+        }],
+      });
+
+    expect(response.status).toBe(200);
+    expect(await compra(compraId)).toMatchObject({
+      cantidadRecibida: "4.000",
+      cantidadLocalRecibida: "3.000",
+      cantidadBodegaRecibida: "1.000",
+      precioCompraRegistrado: "125.00",
+      precioVentaRegistrado: "300.00",
+      proveedor: "Proveedor corregido",
+    });
+    expect(await precios(productoId)).toMatchObject({
+      precioVentaSinIva: "300.00",
+      precioVentaConIva: "1000.00",
+    });
+    expect(await db.select().from(historialPreciosTable).where(
+      eq(historialPreciosTable.id, historialId.id),
+    )).toMatchObject([{
+      precioCompra: "125.00",
+      precioVenta: "1000.00",
+      proveedor: "Proveedor corregido",
+    }]);
+  });
+
+  it("revierte todo el lote si no puede aplicar una distribución de inventario", async () => {
+    const operation = operationId();
+    const productoUno = await crearProducto();
+    const productoDos = await crearProducto();
+    const compraUno = await crearCompra(productoUno, "llegado");
+    const compraDos = await crearCompra(productoDos, "llegado");
+    await db.update(productosTable)
+      .set({ stockActual: "0", stockLocal: "0", stockBodega: "0" })
+      .where(eq(productosTable.id, productoDos));
+    const stockAntesUno = await stock(productoUno);
+    const stockAntesDos = await stock(productoDos);
+
+    const response = await request(app)
+      .patch("/api/compras/lote-llegada/corregir")
+      .set("X-Operation-Id", operation)
+      .send({
+        proveedor: "Proveedor corregido",
+        items: [
+          {
+            id: compraUno,
+            cantidadRecibida: 4,
+            cantidadLocal: 4,
+            cantidadBodega: 0,
+            precioCompraRegistrado: 125,
+            precioVentaRegistrado: 300,
+          },
+          {
+            id: compraDos,
+            cantidadRecibida: 1,
+            cantidadLocal: 1,
+            cantidadBodega: 0,
+            precioCompraRegistrado: 125,
+            precioVentaRegistrado: 300,
+          },
+        ],
+      });
+
+    expect(response.status).toBe(409);
+    expect(await compra(compraUno)).toMatchObject({
+      cantidadRecibida: "2.000",
+      proveedor: null,
+    });
+    expect(await stock(productoUno)).toEqual(stockAntesUno);
+    expect(await stock(productoDos)).toEqual(stockAntesDos);
+  });
+
   it("aplica una llegada una vez y registra su historial y referencia", async () => {
     const operation = operationId();
     const productoId = await crearProducto();

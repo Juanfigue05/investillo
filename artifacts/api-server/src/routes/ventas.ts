@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { eventosSincronizacionTable, movimientosInventarioTable, ventasDiariasTable, productosTable } from "@workspace/db/schema";
-import { eq, sql, and, inArray } from "drizzle-orm";
+import { eq, sql, and, inArray, like, or, desc, isNull } from "drizzle-orm";
 import { manoObraTable, distribucionesTable, trabajadoresTable, operacionesSincronizadasTable } from "@workspace/db/schema";
 import { esLineaManoObra } from "../lib/conceptos-mano-obra";
 import {
@@ -228,6 +228,35 @@ router.get("/resumen", async (req, res) => {
 
 router.get("/", async (req, res) => {
   const { fecha } = req.query;
+  const producto = typeof req.query.producto === "string"
+    ? req.query.producto.trim()
+    : "";
+  if (producto) {
+    if (producto.length < 2) {
+      res.status(400).json({ error: "La búsqueda de producto debe tener al menos 2 caracteres." });
+      return;
+    }
+    const terminoNormalizado = producto.normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase();
+    const nombreNormalizado = sql`translate(lower(coalesce(${ventasDiariasTable.productoNombre}, '')), 'áéíóúüñ', 'aeiouun')`;
+    const codigoNormalizado = sql`translate(lower(coalesce(${ventasDiariasTable.productoCodigo}, '')), 'áéíóúüñ', 'aeiouun')`;
+    const coincidencias = await db.select().from(ventasDiariasTable)
+      .where(and(
+        or(
+          like(nombreNormalizado, `%${terminoNormalizado}%`),
+          like(codigoNormalizado, `%${terminoNormalizado}%`),
+        ),
+        or(
+          eq(ventasDiariasTable.tipoLinea, "venta"),
+          isNull(ventasDiariasTable.tipoLinea),
+        ),
+      ))
+      .orderBy(desc(ventasDiariasTable.fecha), desc(ventasDiariasTable.id))
+      .limit(100);
+    res.json(await Promise.all(coincidencias.map(mapVenta)));
+    return;
+  }
   if (fecha) {
     const ventas = await db.select().from(ventasDiariasTable).where(eq(ventasDiariasTable.fecha, String(fecha)));
     const ordenadas = [...ventas].sort(compararVentasPorOrden);

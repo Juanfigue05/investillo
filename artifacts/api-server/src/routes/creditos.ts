@@ -671,7 +671,7 @@ async function mapCreditos(creditos: (typeof creditosTable.$inferSelect)[]) {
       ordenImpresion: c.ordenImpresion,
       lineas: (lineasPorCredito.get(c.id) ?? []).map(mapLinea),
       manoObra: manoObra
-        ? { valor: manoObra.valor, trabajadores: manoObra.trabajadores }
+        ? { id: manoObra.id, valor: manoObra.valor, trabajadores: manoObra.trabajadores }
         : null,
       servicios,
       abonos: (abonosPorCredito.get(c.id) ?? []).map((a) => {
@@ -1142,6 +1142,145 @@ router.put("/:id", async (req, res) => {
     if (Array.isArray(lineas) || fechaFactura !== undefined) {
       estadoPagos = await validarConsistenciaPagos(tx, id);
       if (Array.isArray(lineas)) validarLineasEditadas(lineas, estadoPagos);
+    }
+    if (creditoActual.tipo === "nosdebe") {
+      if (
+        tipo !== undefined && tipo !== creditoActual.tipo ||
+        concepto !== undefined && concepto !== creditoActual.concepto ||
+        descripcion !== undefined && descripcion !== creditoActual.descripcion ||
+        nombreCliente !== undefined && nombreCliente !== creditoActual.nombreCliente ||
+        placaVehiculo !== undefined && placaVehiculo !== creditoActual.placaVehiculo ||
+        telefonoCliente !== undefined && telefonoCliente !== creditoActual.telefonoCliente ||
+        fechaFactura !== undefined && fechaFactura !== creditoActual.fechaFactura ||
+        servicios !== undefined ||
+        !Array.isArray(lineas) ||
+        !estadoPagos ||
+        lineas.length !== estadoPagos.lineas.length
+      ) {
+        throw new Error(
+          "En Nos Debe solo se permite ajustar cantidad y valor de los productos ya registrados.",
+        );
+      }
+      if (
+        manoObra !== undefined &&
+        (
+          !manoObra ||
+          typeof manoObra.id !== "number" ||
+          !Number.isSafeInteger(manoObra.id) ||
+          !Number.isFinite(manoObra.valor) ||
+          manoObra.valor <= 0 ||
+          manoObra.trabajadores !== undefined ||
+          manoObra.tipoServicio !== undefined
+        )
+      ) {
+        throw new Error(
+          "Solo se permite ajustar el valor de la mano de obra existente, sin cambiar sus trabajadores.",
+        );
+      }
+      const lineasActuales = new Map(
+        estadoPagos.lineas.map((linea) => [linea.id, linea]),
+      );
+      let totalAntesDeIva = 0;
+      const lineasIva = lineas.filter((linea) => linea.productoNombre === "IVA (19%)");
+      const lineasManoObra = lineas.filter((linea) => linea.productoNombre === "Mano de Obra");
+      if (lineasManoObra.length > 1 || (manoObra !== undefined && lineasManoObra.length !== 1)) {
+        throw new Error("La mano de obra existente debe conservarse como una única línea.");
+      }
+      for (const linea of lineas) {
+        if (typeof linea.id !== "number") {
+          throw new Error("No se pueden agregar productos al editar un registro de Nos Debe.");
+        }
+        const anterior = lineasActuales.get(linea.id);
+        if (
+          !anterior ||
+          (linea.productoId ?? null) !== anterior.productoId ||
+          linea.productoNombre !== anterior.productoNombre ||
+          (linea.productoCodigo ?? null) !== anterior.productoCodigo ||
+          (linea.productoMarca ?? null) !== anterior.productoMarca ||
+          Number(linea.precioCompra ?? 0) !== toNum(anterior.precioCompra) ||
+          Number(linea.valorAbonado ?? 0) !== toNum(anterior.valorAbonado)
+        ) {
+          throw new Error(
+            "En Nos Debe solo se permite ajustar cantidad y valor de los productos ya registrados.",
+          );
+        }
+        if (linea.productoNombre === "IVA (19%)") {
+          if (Number(linea.cantidad) !== toNum(anterior.cantidad)) {
+            throw new Error("La cantidad de la línea de IVA no se puede modificar.");
+          }
+        } else {
+          totalAntesDeIva += Number(linea.cantidad) * Number(linea.precioVenta);
+          if (
+            linea.productoNombre === "Mano de Obra" &&
+            Number(linea.cantidad) !== toNum(anterior.cantidad)
+          ) {
+            throw new Error("La cantidad de la mano de obra no se puede modificar.");
+          }
+        }
+        lineasActuales.delete(linea.id);
+      }
+      if (lineasActuales.size > 0) {
+        throw new Error("No se pueden quitar productos al editar un registro de Nos Debe.");
+      }
+      if (
+        lineasIva.length > 1 ||
+        lineasIva.some((linea) => Number(linea.precioVenta) !== Math.round(totalAntesDeIva * 0.19))
+      ) {
+        throw new Error("El IVA debe conservarse y corresponder al total del registro.");
+      }
+      const lineaManoObra = lineasManoObra[0];
+      if (lineaManoObra) {
+        const lineaAnterior = estadoPagos.lineas.find(
+          (linea) => linea.id === lineaManoObra.id,
+        );
+        if (
+          !lineaAnterior ||
+          (manoObra === undefined &&
+            Number(lineaManoObra.precioVenta) !== toNum(lineaAnterior.precioVenta)) ||
+          (manoObra !== undefined &&
+            Number(lineaManoObra.precioVenta) !== manoObra.valor)
+        ) {
+          throw new Error(
+            "El valor de la mano de obra debe conservarse o actualizarse junto con su distribución.",
+          );
+        }
+      }
+      if (manoObra) {
+        const manoObraId = manoObra.id;
+        if (typeof manoObraId !== "number") {
+          throw new Error("No se encontró la mano de obra existente para este registro.");
+        }
+        const [servicio] = await tx
+          .select()
+          .from(manoObraTable)
+          .where(and(
+            eq(manoObraTable.id, manoObraId),
+            eq(manoObraTable.creditoId, id),
+          ))
+          .for("update");
+        const lineaAnterior = estadoPagos.lineas.find(
+          (linea) => linea.id === lineaManoObra?.id,
+        );
+        if (
+          !servicio ||
+          (servicio.tipoServicio && servicio.tipoServicio !== "Mano de Obra") ||
+          !lineaAnterior ||
+          Math.abs(toNum(servicio.valorTotal) - toNum(lineaAnterior.precioVenta)) > 0.01
+        ) {
+          throw new Error("No se encontró la mano de obra existente para este registro.");
+        }
+        if (Math.abs(toNum(servicio.valorTotal) - manoObra.valor) > 0.01) {
+          const distribuciones = await tx
+            .select({ id: distribucionesTable.id })
+            .from(distribucionesTable)
+            .where(eq(distribucionesTable.manoObraId, servicio.id));
+          if (distribuciones.length === 0) {
+            throw new Error(
+              "No se puede recalcular la mano de obra porque no tiene trabajadores asignados.",
+            );
+          }
+        }
+      }
     }
     if (estadoPagos?.saldoInicialSinHistorial
       && fechaFactura !== undefined
